@@ -32,7 +32,7 @@ public partial class Utility
         [UserPerm(GuildPermission.Administrator)]
         public async Task AliasesClear()
         {
-            var count = Service.ClearAliases(ctx.Guild.Id);
+            var count = await Service.ClearAliases(ctx.Guild.Id);
             await ReplyConfirmAsync(Strings.AliasesCleared(ctx.Guild.Id, count)).ConfigureAwait(false);
         }
 
@@ -58,26 +58,26 @@ public partial class Utility
 
             if (string.IsNullOrWhiteSpace(mapping))
             {
-                var gottenMaps = await Service.GetCommandMap(guildId);
-                if (gottenMaps != null && (gottenMaps.Count != 0 ||
-                                           !gottenMaps.Remove(trigger, out _)))
+                var removed = await dbContext.CommandAliases
+                    .Where(x => x.GuildId == guildId && x.Trigger == trigger)
+                    .DeleteAsync();
+
+                if (removed == 0)
                 {
                     await ReplyErrorAsync(Strings.AliasRemoveFail(guildId, Format.Code(trigger))).ConfigureAwait(false);
                     return;
                 }
 
-                // Direct query with GuildId and trigger filter
-                var tr = await dbContext.CommandAliases
-                    .FirstOrDefaultAsync(x => x.GuildId == guildId && x.Trigger == trigger);
-
-                if (tr != null)
-                    await dbContext.DeleteAsync(tr);
-
                 await ReplyConfirmAsync(Strings.AliasRemoved(guildId, Format.Code(trigger))).ConfigureAwait(false);
                 return;
             }
 
-            // Add new command alias with GuildId
+            mapping = mapping.Split('\n')[0].Trim();
+
+            await dbContext.CommandAliases
+                .Where(x => x.GuildId == guildId && x.Trigger == trigger)
+                .DeleteAsync();
+
             await dbContext.InsertAsync(new CommandAlias
             {
                 GuildId = guildId, Mapping = mapping, Trigger = trigger

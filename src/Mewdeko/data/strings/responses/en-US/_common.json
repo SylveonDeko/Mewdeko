@@ -227,6 +227,7 @@
   "comma_separator": ", ",
   "command_count": "Command Count",
   "command_error_title": "Command Error",
+  "command_error_user_not_found": "I couldn't find that member, so mention them or use their user ID.",
   "command_expected_latency_server_size": "This command may take a bit to complete depending on server size, please wait...",
   "command_fatal_error": "This command had a fatal error. Please notify the bot owner or check your logs if you are selfhosting. If neccesary join the support server below.",
   "command_help_description": "Do `{0}help commandname` to see more info about a command.",

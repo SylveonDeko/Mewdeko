@@ -83,6 +83,9 @@ public class VerboseErrorsService : INService, IUnloadableService
             return;
         }
 
+        if (reason == "User not found.")
+            reason = Strings.CommandErrorUserNotFound(channel.GuildId);
+
         try
         {
             var embed = new EmbedBuilder()

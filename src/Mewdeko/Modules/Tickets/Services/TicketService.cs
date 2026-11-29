@@ -97,11 +97,15 @@ public class TicketService : INService
     public async Task<TicketPanel> CreatePanelAsync(
         ITextChannel channel,
         string? embedJson = null,
-        string title = "Support Tickets",
-        string description = "Click a button below to create a ticket",
+        string? title = null,
+        string? description = null,
         Color? color = null)
     {
         string finalJson;
+        if (string.IsNullOrWhiteSpace(title))
+            title = "Support Tickets";
+        if (string.IsNullOrWhiteSpace(description))
+            description = "Click a button below to create a ticket";
 
         if (string.IsNullOrWhiteSpace(embedJson))
         {
@@ -4125,10 +4129,8 @@ public class TicketService : INService
             CreatedAt = DateTime.UtcNow
         };
 
-        await ctx.InsertWithInt32IdentityAsync(ticketCase);
+        ticketCase.Id = await ctx.InsertWithInt32IdentityAsync(ticketCase);
 
-
-        // Log case creation if logging is enabled
         var settings = await ctx.GuildTicketSettings.FirstOrDefaultAsync(s => s.GuildId == guild.Id);
         if (settings?.LogChannelId == null) return ticketCase;
         var logChannel = await guild.GetTextChannelAsync(settings.LogChannelId.Value);
@@ -4136,13 +4138,21 @@ public class TicketService : INService
         var embed = new EmbedBuilder()
             .WithTitle(strings.CaseCreatedTitle(guild.Id))
             .WithDescription(strings.CaseCreatedBy(guild.Id, ticketCase.Id, creator.Mention))
-            .AddField("Title", name)
-            .AddField("Description", description)
             .WithColor(Color.Green)
-            .WithCurrentTimestamp()
-            .Build();
+            .WithCurrentTimestamp();
+        if (!string.IsNullOrWhiteSpace(name))
+            embed.AddField("Title", name);
+        if (!string.IsNullOrWhiteSpace(description))
+            embed.AddField("Description", description);
 
-        await logChannel.SendMessageAsync(embed: embed);
+        try
+        {
+            await logChannel.SendMessageAsync(embed: embed.Build());
+        }
+        catch (Exception ex)
+        {
+            logger.LogWarning(ex, "Could not log case {CaseId} in guild {GuildId}", ticketCase.Id, guild.Id);
+        }
 
         return ticketCase;
     }
