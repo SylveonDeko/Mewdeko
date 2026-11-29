@@ -1058,6 +1058,30 @@ public class CountingService : INService, IReadyExecutor
     }
 
     /// <summary>
+    ///     Removes the success reaction the block check left on a message that turned out to be a wrong count.
+    /// </summary>
+    private async Task RemoveBlockCheckReactionAsync(IUserMessage message, string? successEmote)
+    {
+        IEmote placed = new Emoji("✅");
+        if (!string.IsNullOrEmpty(successEmote))
+        {
+            if (Emote.TryParse(successEmote, out var customEmote))
+                placed = customEmote;
+            else if (Emoji.TryParse(successEmote, out var customEmoji))
+                placed = customEmoji;
+        }
+
+        try
+        {
+            await message.RemoveReactionAsync(placed, client.CurrentUser);
+        }
+        catch (Exception ex)
+        {
+            logger.LogDebug(ex, "Could not remove the block check reaction from message {MessageId}", message.Id);
+        }
+    }
+
+    /// <summary>
     /// Handles the result of a counting attempt.
     /// </summary>
     private async Task HandleCountingResultAsync(IUserMessage message, CountingResult result)
@@ -1093,6 +1117,8 @@ public class CountingService : INService, IReadyExecutor
             }
             else
             {
+                await RemoveBlockCheckReactionAsync(message, config.SuccessEmote);
+
                 if (!string.IsNullOrEmpty(config.ErrorEmote))
                 {
                     if (Emote.TryParse(config.ErrorEmote, out var emote))
