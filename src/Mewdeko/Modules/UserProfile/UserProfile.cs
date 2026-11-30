@@ -96,11 +96,17 @@ public class UserProfile(IDataConnectionFactory dbFactory) : MewdekoModuleBase<U
     /// <summary>
     ///     Sets the birthday in the user's profile.
     /// </summary>
-    /// <param name="dateTime">The birthday date.</param>
+    /// <param name="date">The birthday date.</param>
     [Cmd]
     [Aliases]
-    public async Task SetBirthday([Remainder] DateTime dateTime)
+    public async Task SetBirthday([Remainder] string date)
     {
+        if (!BirthdayDateParser.TryParse(date, out var dateTime))
+        {
+            await ctx.Channel.SendErrorAsync(Strings.BirthdayFormatInvalid(ctx.Guild.Id), Config);
+            return;
+        }
+
         await Service.SetBirthday(ctx.User, dateTime);
         await ctx.Channel.SendConfirmAsync(Strings.BirthdaySet(ctx.Guild.Id, dateTime.ToString("d")));
     }

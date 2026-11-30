@@ -2467,6 +2467,8 @@ public class TicketController : Controller
                 defaultMaxTickets = settings?.DefaultMaxTickets,
                 blacklistedUsers = settings?.BlacklistedUsers,
                 dmTranscriptOnClose = settings?.DmTranscriptOnClose ?? false,
+                logMessageJson = settings?.LogMessageJson,
+                transcriptMessageJson = settings?.TranscriptMessageJson,
                 enableStaffPings = settings?.EnableStaffPings ?? false,
                 enableDmNotifications = settings?.EnableDmNotifications ?? false,
                 notificationRoles = settings?.NotificationRoles ?? []
@@ -2561,6 +2563,48 @@ public class TicketController : Controller
         catch (Exception ex)
         {
             logger.LogError(ex, "Error setting log channel for guild {GuildId}", guildId);
+            return StatusCode(500, "Internal server error");
+        }
+    }
+
+    /// <summary>
+    ///     Sets the message posted in the log channel when a ticket opens
+    /// </summary>
+    /// <param name="guildId">The ID of the guild</param>
+    /// <param name="request">Request containing the message, blank for the built in embed</param>
+    /// <returns>Success response</returns>
+    [HttpPut("settings/log-message")]
+    public async Task<IActionResult> SetLogMessage(ulong guildId, [FromBody] SetTicketMessageRequest request)
+    {
+        try
+        {
+            await ticketService.SetLogMessageAsync(guildId, request.Message);
+            return Ok();
+        }
+        catch (Exception ex)
+        {
+            logger.LogError(ex, "Error setting the ticket log message for guild {GuildId}", guildId);
+            return StatusCode(500, "Internal server error");
+        }
+    }
+
+    /// <summary>
+    ///     Sets the message posted in the transcript channel when a ticket closes
+    /// </summary>
+    /// <param name="guildId">The ID of the guild</param>
+    /// <param name="request">Request containing the message, blank for the built in embed</param>
+    /// <returns>Success response</returns>
+    [HttpPut("settings/transcript-message")]
+    public async Task<IActionResult> SetTranscriptMessage(ulong guildId, [FromBody] SetTicketMessageRequest request)
+    {
+        try
+        {
+            await ticketService.SetTranscriptMessageAsync(guildId, request.Message);
+            return Ok();
+        }
+        catch (Exception ex)
+        {
+            logger.LogError(ex, "Error setting the ticket transcript message for guild {GuildId}", guildId);
             return StatusCode(500, "Internal server error");
         }
     }

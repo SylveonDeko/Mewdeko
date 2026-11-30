@@ -144,7 +144,7 @@ public class SlashUserProfile : MewdekoSlashModuleBase<UserProfileService>
     [CheckPermissions]
     public async Task SetBirthday(string timeInput)
     {
-        if (!DateTime.TryParse(timeInput, out var dateTime))
+        if (!BirthdayDateParser.TryParse(timeInput, out var dateTime))
         {
             await ctx.Interaction.SendErrorAsync(Strings.BirthdayFormatInvalid(ctx.Guild.Id), Config);
             return;

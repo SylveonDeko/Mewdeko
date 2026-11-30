@@ -730,7 +730,8 @@ public class TicketService : INService
                     {
                         var dmEmbed = new EmbedBuilder()
                             .WithTitle(strings.TicketUnclaimed(moderator.Guild.Id))
-                            .WithDescription(strings.YourClaimOnTicketRemoved(ticket.GuildId, ticket.Id, moderator))
+                            .WithDescription(strings.YourClaimOnTicketRemoved(ticket.GuildId,
+                                await GetTicketNumberAsync(ticket.GuildId, ticket.Id), moderator))
                             .WithColor(Color.Orange)
                             .Build();
 
@@ -749,14 +750,13 @@ public class TicketService : INService
     ///     Gets or creates the default ticket opening message.
     /// </summary>
     /// <param name="ticket">The ticket being opened.</param>
-    /// <param name="customMessage">Optional custom message to override the default.</param>
+    /// <param name="ticketNumber">The ticket's number within its server.</param>
     /// <returns>The configured message content in SmartEmbed format.</returns>
-    private string GetTicketOpenMessage(Ticket ticket, string customMessage = null)
+    private string GetTicketOpenMessage(Ticket ticket, int ticketNumber)
     {
-        if (!string.IsNullOrWhiteSpace(customMessage))
-            return customMessage;
+        var createdAt = new DateTimeOffset(DateTime.SpecifyKind(ticket.CreatedAt, DateTimeKind.Utc))
+            .ToUnixTimeSeconds();
 
-        // Build default embed JSON for SmartEmbed
         return JsonSerializer.Serialize(new
         {
             embeds = new[]
@@ -765,8 +765,8 @@ public class TicketService : INService
                 {
                     title = "Support Ticket",
                     description = $"Welcome to your ticket <@{ticket.CreatorId}>!\n\n" +
-                                  $"• Ticket ID: {ticket.Id}\n" +
-                                  $"• Created: <t:{ticket.CreatedAt}:F>\n\n" +
+                                  $"• Ticket ID: {ticketNumber}\n" +
+                                  $"• Created: <t:{createdAt}:F>\n\n" +
                                   "Please describe your issue and wait for a staff member to assist you.",
                     color = $"#{GuildEmbedColorService.OkFor(ticket.GuildId).RawValue & 0xFFFFFF:X6}",
                     footer = new
@@ -778,11 +778,90 @@ public class TicketService : INService
         });
     }
 
-    private async Task SendDefaultOpenMessage(ITextChannel channel, Ticket ticket)
+    private async Task SendDefaultOpenMessage(ITextChannel channel, Ticket ticket, int ticketNumber)
     {
-        var defaultMessage = GetTicketOpenMessage(ticket);
+        var defaultMessage = GetTicketOpenMessage(ticket, ticketNumber);
         SmartEmbed.TryParse(defaultMessage, channel.GuildId, out var embeds, out var plainText, out _);
         await channel.SendMessageAsync(plainText, embeds: embeds, components: GetDefaultTicketComponents().Build());
+    }
+
+    /// <summary>
+    ///     Formats a stored ticket time as a Discord timestamp.
+    /// </summary>
+    /// <param name="time">The time, stored in UTC.</param>
+    /// <returns>A timestamp tag Discord shows in each member's own timezone.</returns>
+    private static string TicketTimestamp(DateTime time) =>
+        $"<t:{new DateTimeOffset(DateTime.SpecifyKind(time, DateTimeKind.Utc)).ToUnixTimeSeconds()}:f>";
+
+    /// <summary>
+    ///     Posts a server's own log or transcript message.
+    /// </summary>
+    /// <param name="messageJson">The stored message, plain text or embed JSON.</param>
+    /// <param name="target">The log or transcript channel.</param>
+    /// <param name="guild">The guild the ticket belongs to.</param>
+    /// <param name="ticket">The ticket the message is about.</param>
+    /// <param name="channel">The ticket channel.</param>
+    /// <param name="extra">Placeholders that only this message has.</param>
+    /// <returns>False when the message has nothing Discord would show, so the built in embed should go instead.</returns>
+    private async Task<bool> SendCustomTicketLogAsync(string messageJson, ITextChannel target, IGuild guild,
+        Ticket ticket, ITextChannel channel, Dictionary<string, string>? extra = null)
+    {
+        IUser? creator = await guild.GetUserAsync(ticket.CreatorId);
+        creator ??= await client.Rest.GetUserAsync(ticket.CreatorId);
+        var ticketNumber = await GetTicketNumberAsync(guild.Id, ticket.Id);
+        var type = ticket.Button?.Label ?? ticket.SelectOption?.Label ?? "Unknown";
+
+        var replacer = creator != null
+            ? new ReplacementBuilder().WithDefault(creator, channel, guild as SocketGuild, client)
+            : new ReplacementBuilder().WithChannel(channel).WithServer(client, guild as SocketGuild)
+                .WithClient(client);
+
+        replacer
+            .WithOverride("%ticket.id%", () => ticketNumber.ToString())
+            .WithOverride("%ticket.channel%", () => channel.Mention)
+            .WithOverride("%ticket.channel.name%", () => channel.Name)
+            .WithOverride("%ticket.type%", () => type)
+            .WithOverride("%ticket.user%", () => creator?.ToString() ?? ticket.CreatorId.ToString())
+            .WithOverride("%ticket.user.mention%", () => $"<@{ticket.CreatorId}>")
+            .WithOverride("%ticket.user.avatar%",
+                () => creator?.GetAvatarUrl() ?? creator?.GetDefaultAvatarUrl() ?? string.Empty)
+            .WithOverride("%ticket.user.id%", () => ticket.CreatorId.ToString())
+            .WithOverride("%ticket.created%", () => TicketTimestamp(ticket.CreatedAt));
+
+        if (extra != null)
+        {
+            foreach (var (key, value) in extra)
+                replacer.WithOverride(key, () => value);
+        }
+
+        var rendered = replacer.Build().Replace(messageJson);
+        var success = SmartEmbed.TryParse(rendered, guild.Id, out var embeds, out var plainText, out var components);
+
+        if (success && (embeds is { Length: > 0 } || !string.IsNullOrWhiteSpace(plainText)))
+        {
+            await target.SendMessageAsync(plainText, embeds: embeds, components: components?.Build());
+            return true;
+        }
+
+        if (!success && !rendered.TrimStart().StartsWith('{') && !string.IsNullOrWhiteSpace(rendered))
+        {
+            await target.SendMessageAsync(rendered);
+            return true;
+        }
+
+        return false;
+    }
+
+    /// <summary>
+    ///     Gets a ticket's number within its server, counting from the first ticket opened there.
+    /// </summary>
+    /// <param name="guildId">The server the ticket belongs to.</param>
+    /// <param name="ticketId">The ticket's database ID.</param>
+    /// <returns>The number shown to members for this ticket.</returns>
+    private async Task<int> GetTicketNumberAsync(ulong guildId, int ticketId)
+    {
+        await using var ctx = await dbFactory.CreateConnectionAsync();
+        return await ctx.Tickets.CountAsync(t => t.GuildId == guildId && t.Id <= ticketId);
     }
 
     /// <summary>
@@ -885,14 +964,11 @@ public class TicketService : INService
         var categoryId = button?.CategoryId ?? option?.CategoryId;
         var category = categoryId.HasValue ? await guild.GetCategoryChannelAsync(categoryId.Value) : null;
 
-        // Get total ticket count for this user (not just active ones) to use as ID
-        var totalUserTickets = await ctx.Tickets
-            .Where(t => t.GuildId == guild.Id && t.CreatorId == creator.Id)
-            .CountAsync();
+        var totalGuildTickets = await ctx.Tickets.CountAsync(t => t.GuildId == guild.Id);
 
         var channelName = (button?.ChannelNameFormat ?? option?.ChannelNameFormat ?? "ticket-{username}-{id}")
             .Replace("{username}", creator.Username.ToLower())
-            .Replace("{id}", (totalUserTickets + 1).ToString());
+            .Replace("{id}", (totalGuildTickets + 1).ToString());
 
         ITextChannel channel;
         try
@@ -940,6 +1016,7 @@ public class TicketService : INService
 
         var newId = await ctx.InsertWithInt32IdentityAsync(ticket);
         ticket.Id = newId;
+        var ticketNumber = await ctx.Tickets.CountAsync(t => t.GuildId == guild.Id && t.Id <= newId);
 
         try
         {
@@ -950,7 +1027,7 @@ public class TicketService : INService
                 try
                 {
                     sent = await SendCustomOpenMessageAsync(openMessageJson, channel, creator, guild, ticket,
-                        modalResponses);
+                        ticketNumber, modalResponses);
                 }
                 catch (Exception ex)
                 {
@@ -960,7 +1037,7 @@ public class TicketService : INService
             }
 
             if (!sent)
-                await SendDefaultOpenMessage(channel, ticket);
+                await SendDefaultOpenMessage(channel, ticket, ticketNumber);
 
             await SendTicketNotificationsAsync(ticket, creator, guild, settings);
         }
@@ -988,16 +1065,37 @@ public class TicketService : INService
                 var logChannel = await guild.GetTextChannelAsync(settings.LogChannelId.Value);
                 if (logChannel != null)
                 {
-                    var logEmbed = new EmbedBuilder()
-                        .WithTitle(strings.NewTicketCreated(guild.Id))
-                        .WithDescription(strings.TicketCreatedBy(guild.Id, newId, creator.Mention))
-                        .AddField("Channel", channel.Mention, true)
-                        .AddField("Type", button != null ? $"Button: {button.Label}" : $"Option: {option?.Label}", true)
-                        .WithColor(Color.Green)
-                        .WithCurrentTimestamp()
-                        .Build();
+                    ticket.Button = button;
+                    ticket.SelectOption = option;
+                    var sent = false;
+                    if (!string.IsNullOrWhiteSpace(settings.LogMessageJson))
+                    {
+                        try
+                        {
+                            sent = await SendCustomTicketLogAsync(settings.LogMessageJson, logChannel, guild, ticket,
+                                channel);
+                        }
+                        catch (Exception ex)
+                        {
+                            logger.LogWarning(ex, "Custom ticket log message failed in {GuildId}, sending the default",
+                                guild.Id);
+                        }
+                    }
 
-                    await logChannel.SendMessageAsync(embed: logEmbed);
+                    if (!sent)
+                    {
+                        var logEmbed = new EmbedBuilder()
+                            .WithTitle(strings.NewTicketCreated(guild.Id))
+                            .WithDescription(strings.TicketCreatedBy(guild.Id, ticketNumber, creator.Mention))
+                            .AddField("Channel", channel.Mention, true)
+                            .AddField("Type", button != null ? $"Button: {button.Label}" : $"Option: {option?.Label}",
+                                true)
+                            .WithColor(Color.Green)
+                            .WithCurrentTimestamp()
+                            .Build();
+
+                        await logChannel.SendMessageAsync(embed: logEmbed);
+                    }
                 }
             }
             catch (Exception ex)
@@ -1084,11 +1182,11 @@ public class TicketService : INService
     /// </summary>
     /// <returns>False when the message has nothing Discord would show, so the default should go instead.</returns>
     private async Task<bool> SendCustomOpenMessageAsync(string openMessageJson, ITextChannel channel, IUser creator,
-        IGuild guild, Ticket ticket, Dictionary<string, string>? modalResponses)
+        IGuild guild, Ticket ticket, int ticketNumber, Dictionary<string, string>? modalResponses)
     {
         var replacer = new ReplacementBuilder()
             .WithDefault(creator, channel, guild as SocketGuild, client)
-            .WithOverride("%ticket.id%", () => ticket.Id.ToString())
+            .WithOverride("%ticket.id%", () => ticketNumber.ToString())
             .WithOverride("%ticket.channel%", () => channel.Mention)
             .WithOverride("%ticket.user%", () => creator.ToString())
             .WithOverride("%ticket.user.mention%", () => creator.Mention)
@@ -2320,6 +2418,56 @@ public class TicketService : INService
         catch (Exception e)
         {
             logger.LogError(e, "Failed to set log channel for guild {GuildId}", guildId);
+        }
+    }
+
+    /// <summary>
+    ///     Sets the message posted in the log channel when a ticket opens.
+    /// </summary>
+    /// <param name="guildId">The ID of the guild.</param>
+    /// <param name="message">Plain text or embed JSON, or blank for the built in embed.</param>
+    public async Task SetLogMessageAsync(ulong guildId, string? message)
+    {
+        var stored = NormalizeOpenMessageJson(message);
+        await using var ctx = await dbFactory.CreateConnectionAsync();
+        var settings = await ctx.GuildTicketSettings.FirstOrDefaultAsync(x => x.GuildId == guildId);
+
+        if (settings == null)
+        {
+            await ctx.InsertAsync(new GuildTicketSetting
+            {
+                GuildId = guildId, LogMessageJson = stored
+            });
+        }
+        else
+        {
+            settings.LogMessageJson = stored;
+            await ctx.UpdateAsync(settings);
+        }
+    }
+
+    /// <summary>
+    ///     Sets the message posted in the transcript channel when a ticket closes.
+    /// </summary>
+    /// <param name="guildId">The ID of the guild.</param>
+    /// <param name="message">Plain text or embed JSON, or blank for the built in embed.</param>
+    public async Task SetTranscriptMessageAsync(ulong guildId, string? message)
+    {
+        var stored = NormalizeOpenMessageJson(message);
+        await using var ctx = await dbFactory.CreateConnectionAsync();
+        var settings = await ctx.GuildTicketSettings.FirstOrDefaultAsync(x => x.GuildId == guildId);
+
+        if (settings == null)
+        {
+            await ctx.InsertAsync(new GuildTicketSetting
+            {
+                GuildId = guildId, TranscriptMessageJson = stored
+            });
+        }
+        else
+        {
+            settings.TranscriptMessageJson = stored;
+            await ctx.UpdateAsync(settings);
         }
     }
 
@@ -3581,7 +3729,8 @@ public class TicketService : INService
                 return;
 
             var dmEmbed = new EmbedBuilder()
-                .WithTitle(strings.TicketTranscriptDmTitle(guild.Id, ticket.Id, guild.Name))
+                .WithTitle(strings.TicketTranscriptDmTitle(guild.Id,
+                    await GetTicketNumberAsync(guild.Id, ticket.Id), guild.Name))
                 .WithDescription($"[{strings.TicketTranscriptDmLink(guild.Id)}]({ticket.TranscriptUrl})")
                 .WithColor(Mewdeko.OkColor)
                 .WithCurrentTimestamp()
@@ -3707,7 +3856,7 @@ public class TicketService : INService
 
             // Post notification embed with link to dashboard view
             var transcriptEmbed = new EmbedBuilder()
-                .WithTitle(strings.TicketTranscriptTitle(guild.Id, ticket.Id))
+                .WithTitle(strings.TicketTranscriptTitle(guild.Id, await GetTicketNumberAsync(guild.Id, ticket.Id)))
                 .WithDescription(
                     strings.TicketTranscriptCreator(guild.Id, ticket.CreatorId) +
                     strings.TicketTranscriptType(guild.Id,
@@ -3724,7 +3873,30 @@ public class TicketService : INService
                 .Build();
 
             if (transcriptChannel != null)
-                await transcriptChannel.SendMessageAsync(embed: transcriptEmbed);
+            {
+                var sent = false;
+                if (!string.IsNullOrWhiteSpace(settings?.TranscriptMessageJson))
+                {
+                    try
+                    {
+                        sent = await SendCustomTicketLogAsync(settings.TranscriptMessageJson, transcriptChannel, guild,
+                            ticket, channel, new Dictionary<string, string>
+                            {
+                                ["%ticket.transcript%"] = ticket.TranscriptUrl,
+                                ["%ticket.closed%"] = TicketTimestamp(ticket.ClosedAt ?? DateTime.UtcNow),
+                                ["%ticket.messages%"] = chatLogMessages.Count.ToString()
+                            });
+                    }
+                    catch (Exception ex)
+                    {
+                        logger.LogWarning(ex,
+                            "Custom ticket transcript message failed in {GuildId}, sending the default", guild.Id);
+                    }
+                }
+
+                if (!sent)
+                    await transcriptChannel.SendMessageAsync(embed: transcriptEmbed);
+            }
 
             if (dmCreator)
                 await SendTranscriptDmAsync(guild, ticket);
@@ -3879,7 +4051,8 @@ public class TicketService : INService
                         {
                             var dmEmbed = new EmbedBuilder()
                                 .WithTitle(strings.TicketUnclaimed(guild.Id))
-                                .WithDescription(strings.YourClaimOnTicketRemoved(ticket.GuildId, ticket.Id, staff))
+                                .WithDescription(strings.YourClaimOnTicketRemoved(ticket.GuildId,
+                                    await GetTicketNumberAsync(ticket.GuildId, ticket.Id), staff))
                                 .WithColor(Color.Orange)
                                 .WithCurrentTimestamp()
                                 .Build();

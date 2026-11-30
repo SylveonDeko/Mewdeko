@@ -256,14 +256,15 @@ setbio_string_2:
       type: string
 setbirthday:
   args:
-    - time
-  desc: 'Sets the birthday in the user''s profile.'
+    - 06-24-2000
+    - 2000-06-24
+  desc: 'Sets the birthday in the user''s profile. Day first also works when the day is above 12, like 24-06-2000.'
   params:
     - &ref_491
       desc: 'The birthday date.'
-      name: dateTime
+      name: date
       optional: false
-      type: DateTime
+      type: string
 setbirthday_DateTime:
   args:
     - time

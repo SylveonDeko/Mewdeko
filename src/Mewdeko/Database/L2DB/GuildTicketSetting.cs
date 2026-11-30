@@ -62,6 +62,18 @@ namespace DataModel
         public bool AutoArchiveOnClose { get; set; } = false;
 
         /// <summary>
+        /// The message posted in the log channel when a ticket opens, or null for the built in embed
+        /// </summary>
+        [Column("LogMessageJson")]
+        public string? LogMessageJson { get; set; }
+
+        /// <summary>
+        /// The message posted in the transcript channel when a ticket closes, or null for the built in embed
+        /// </summary>
+        [Column("TranscriptMessageJson")]
+        public string? TranscriptMessageJson { get; set; }
+
+        /// <summary>
         /// Blacklisted user IDs
         /// </summary>
         [NotColumn]
