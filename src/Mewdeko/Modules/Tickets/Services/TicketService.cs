@@ -810,6 +810,9 @@ public class TicketService : INService
         creator ??= await client.Rest.GetUserAsync(ticket.CreatorId);
         var ticketNumber = await GetTicketNumberAsync(guild.Id, ticket.Id);
         var type = ticket.Button?.Label ?? ticket.SelectOption?.Label ?? "Unknown";
+        var category = channel.CategoryId is { } categoryId
+            ? (await guild.GetCategoryChannelAsync(categoryId))?.Name
+            : null;
 
         var replacer = creator != null
             ? new ReplacementBuilder().WithDefault(creator, channel, guild as SocketGuild, client)
@@ -820,6 +823,7 @@ public class TicketService : INService
             .WithOverride("%ticket.id%", () => ticketNumber.ToString())
             .WithOverride("%ticket.channel%", () => channel.Mention)
             .WithOverride("%ticket.channel.name%", () => channel.Name)
+            .WithOverride("%ticket.category%", () => category ?? "None")
             .WithOverride("%ticket.type%", () => type)
             .WithOverride("%ticket.user%", () => creator?.ToString() ?? ticket.CreatorId.ToString())
             .WithOverride("%ticket.user.mention%", () => $"<@{ticket.CreatorId}>")
