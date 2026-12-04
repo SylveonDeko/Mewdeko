@@ -19,6 +19,25 @@ public class GreetMessagesController(
     private const int MaxDeleteAfter = 600;
 
     /// <summary>
+    ///     Gets the goodbye, DM welcome and boost messages in one response.
+    /// </summary>
+    /// <param name="guildId">The guild ID.</param>
+    [HttpGet]
+    public async Task<IActionResult> GetAll(ulong guildId)
+    {
+        var config = await guildSettings.GetGuildConfig(guildId);
+        if (config is null)
+            return NotFound();
+
+        return Ok(new Dictionary<string, GreetMessageDto>
+        {
+            ["bye"] = Read(config, "bye")!,
+            ["dmgreet"] = Read(config, "dmgreet")!,
+            ["boost"] = Read(config, "boost")!
+        });
+    }
+
+    /// <summary>
     ///     Gets a message.
     /// </summary>
     /// <param name="guildId">The guild ID.</param>

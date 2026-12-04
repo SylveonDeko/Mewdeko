@@ -437,9 +437,17 @@ public class PermissionService : ILateBlocker, INService, IReadyExecutor
             var p = permissions[index];
             permissions.RemoveAt(index);
 
-            await db.Permissions
+            await db.Permissions1
                 .Where(perm => perm.Id == p.Id)
                 .DeleteAsync();
+
+            for (var i = 0; i < permissions.Count; i++)
+            {
+                if (permissions[i].Index == i)
+                    continue;
+                permissions[i].Index = i;
+                await db.UpdateAsync(permissions[i]);
+            }
 
             // Get guild config for other settings
             var guildConfig = await db.GuildConfigs

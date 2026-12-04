@@ -957,7 +957,7 @@ public class InviteCountService : INService, IReadyExecutor
 
             logger.LogDebug("Updated {Count} invites for guild {GuildId}", invites.Count, guild.Id);
         }
-        catch (HttpException ex) when (ex.DiscordCode == DiscordErrorCode.MissingPermissions)
+        catch (HttpException ex) when (ex.DiscordCode is DiscordErrorCode.MissingPermissions or DiscordErrorCode.InsufficientPermissions)
         {
             logger.LogWarning("Missing permissions to fetch invites for guild {GuildId}", guild.Id);
         }

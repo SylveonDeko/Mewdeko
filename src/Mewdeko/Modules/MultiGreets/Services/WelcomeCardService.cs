@@ -35,6 +35,7 @@ public class WelcomeCardService : INService
 
     private const int ImageSize = 1600;
     private const int ThumbnailSize = 192;
+    private const long MaxNormalizePixels = 40_000_000;
 
     private readonly CardRenderer cards;
     private readonly CardPresetService presets;
@@ -673,9 +674,19 @@ public class WelcomeCardService : INService
         return Task.FromResult(bytes is null ? null : SKBitmap.Decode(bytes));
     }
 
-    private static (byte[] Image, byte[] Thumbnail)? Normalize(byte[] bytes)
+    /// <summary>
+    ///     Decodes an image and re-encodes it as a PNG shrunk to 1600 pixels, plus a small thumbnail.
+    /// </summary>
+    /// <param name="bytes">The image file.</param>
+    /// <returns>The image and thumbnail, or null when the bytes are not an image.</returns>
+    public static (byte[] Image, byte[] Thumbnail)? Normalize(byte[] bytes)
     {
-        using var source = SKBitmap.Decode(bytes);
+        using var data = SKData.CreateCopy(bytes);
+        using var codec = SKCodec.Create(data);
+        if (codec is null || (long)codec.Info.Width * codec.Info.Height > MaxNormalizePixels)
+            return null;
+
+        using var source = SKBitmap.Decode(codec);
         if (source is null || source.Width == 0 || source.Height == 0)
             return null;
 

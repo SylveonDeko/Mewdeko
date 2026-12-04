@@ -2824,4 +2824,49 @@ public class MewdekoDb : DataConnection
     ///     Gets the table of cards attached to member event messages.
     /// </summary>
     public ITable<MessageCard> MessageCards => this.GetTable<MessageCard>();
+
+    /// <summary>
+    ///     Gets the global list settings table.
+    /// </summary>
+    public ITable<GlobalListSetting> GlobalListSettings => this.GetTable<GlobalListSetting>();
+
+    /// <summary>
+    ///     Gets the global list category actions table.
+    /// </summary>
+    public ITable<GlobalListCategoryAction> GlobalListCategoryActions => this.GetTable<GlobalListCategoryAction>();
+
+    /// <summary>
+    ///     Gets the global list entries table.
+    /// </summary>
+    public ITable<GlobalListEntry> GlobalListEntries => this.GetTable<GlobalListEntry>();
+
+    /// <summary>
+    ///     Gets the global list reports table.
+    /// </summary>
+    public ITable<GlobalListReport> GlobalListReports => this.GetTable<GlobalListReport>();
+
+    /// <summary>
+    ///     Gets the global list evidence screenshots table.
+    /// </summary>
+    public ITable<GlobalListEvidenceImage> GlobalListEvidenceImages => this.GetTable<GlobalListEvidenceImage>();
+
+    /// <summary>
+    ///     Gets the global list votes table.
+    /// </summary>
+    public ITable<GlobalListVote> GlobalListVotes => this.GetTable<GlobalListVote>();
+
+    /// <summary>
+    ///     Gets the global list reviewers table.
+    /// </summary>
+    public ITable<GlobalListReviewer> GlobalListReviewers => this.GetTable<GlobalListReviewer>();
+
+    /// <summary>
+    ///     Gets the global list reporter standings table.
+    /// </summary>
+    public ITable<GlobalListStanding> GlobalListStandings => this.GetTable<GlobalListStanding>();
+
+    /// <summary>
+    ///     Gets the global list appeals table.
+    /// </summary>
+    public ITable<GlobalListAppeal> GlobalListAppeals => this.GetTable<GlobalListAppeal>();
 }

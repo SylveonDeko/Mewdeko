@@ -168,8 +168,15 @@ public class MinecraftService(
         return true;
     }
 
-    private static bool IsPrivateOrReserved(IPAddress ip)
+    /// <summary>
+    ///     Whether an address is loopback, private, link local or otherwise not a public host.
+    /// </summary>
+    /// <param name="ip">The address.</param>
+    internal static bool IsPrivateOrReserved(IPAddress ip)
     {
+        if (ip.IsIPv4MappedToIPv6)
+            ip = ip.MapToIPv4();
+
         var bytes = ip.GetAddressBytes();
 
         if (ip.AddressFamily == AddressFamily.InterNetwork && bytes.Length == 4)

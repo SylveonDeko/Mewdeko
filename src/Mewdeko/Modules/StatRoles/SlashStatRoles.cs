@@ -75,6 +75,30 @@ public class SlashStatRoles : MewdekoSlashModuleBase<StatRoleService>
     }
 
     /// <summary>
+    ///     Creates a "New member" role that members get when they join and lose after the given number of days. The
+    ///     role gets an emoji icon when the server has unlocked role icons.
+    /// </summary>
+    /// <param name="days">How many days a member counts as new.</param>
+    /// <param name="icon">The emoji shown next to new members.</param>
+    [SlashCommand("new-member", "Creates a role that new members hold for their first days")]
+    [RequireContext(ContextType.Guild)]
+    [SlashUserPerm(GuildPermission.ManageRoles)]
+    [RequireBotPermission(GuildPermission.ManageRoles)]
+    public async Task NewMemberRole([MinValue(1)] [MaxValue(365)] int days = 7, [MaxLength(16)] string icon = "🌱")
+    {
+        var created = await Service.CreateNewMemberRoleAsync((SocketGuild)ctx.Guild,
+            Strings.NewMemberRoleName(ctx.Guild.Id), days, icon);
+        if (created == null)
+        {
+            await ReplyErrorAsync(Strings.NewMemberRoleFailed(ctx.Guild.Id));
+            return;
+        }
+
+        await ReplyConfirmAsync(Strings.NewMemberRoleCreated(ctx.Guild.Id, $"<@&{created.RoleId}>",
+            created.Maximum + 1, created.Id));
+    }
+
+    /// <summary>
     ///     Lists stat roles.
     /// </summary>
     [SlashCommand("list", "Lists stat roles")]

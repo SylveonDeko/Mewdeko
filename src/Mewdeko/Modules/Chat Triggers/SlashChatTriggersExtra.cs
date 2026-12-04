@@ -1248,6 +1248,32 @@ public class SlashTriggerSettings : MewdekoSlashSubmodule
                     embed: Service.GetEmbed(res, ctx.Guild?.Id, Strings.EditedChatTrig(ctx.Guild.Id)).Build())
                 .ConfigureAwait(false);
         }
+
+        /// <summary>
+        ///     Toggles whether a chat trigger also matches the text in message embeds.
+        ///     Embeds are only checked when the message text matches no trigger.
+        /// </summary>
+        /// <param name="id">The ID of the chat trigger.</param>
+        [SlashCommand("match-embeds", "Toggles whether a trigger also matches the text in message embeds")]
+        [SlashUserPerm(GuildPermission.Administrator)]
+        [CheckPermissions]
+        public async Task CtMatchEmbeds(
+            [Summary("id", "The chat trigger's id")] [Autocomplete(typeof(ChatTriggerAutocompleter))]
+            int id)
+        {
+            var res = await Service.ModifyAsync(ctx.Guild?.Id, id, ct => ct.MatchEmbeds = !ct.MatchEmbeds)
+                .ConfigureAwait(false);
+
+            if (res is null)
+            {
+                await ReplyErrorAsync(Strings.NoFoundId(ctx.Guild.Id)).ConfigureAwait(false);
+                return;
+            }
+
+            await RespondAsync(
+                    embed: Service.GetEmbed(res, ctx.Guild?.Id, Strings.EditedChatTrig(ctx.Guild.Id)).Build())
+                .ConfigureAwait(false);
+        }
     }
 
     /// <summary>

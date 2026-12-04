@@ -39,6 +39,7 @@ public class HelpService : INService, IReadyExecutor
         {
             ["Administration"] = "moderation",
             ["Moderation"] = "moderation",
+            ["GlobalList"] = "moderation",
             ["Permissions"] = "moderation",
             ["ServerManagement"] = "moderation",
             ["RoleStates"] = "moderation",

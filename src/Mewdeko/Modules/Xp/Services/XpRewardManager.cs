@@ -256,7 +256,7 @@ public class XpRewardManager : INService
                 var settings = await cacheManager.GetGuildXpSettingsAsync(notification.GuildId);
                 var userPrefs = await GetUserPreferencesAsync(notification.UserId);
                 var pingsDisabled = userPrefs?.LevelUpPingsDisabled ?? false;
-                var isFirstLevelUp = !userPrefs.LevelUpInfoShown;
+                var isFirstLevelUp = userPrefs is null || !userPrefs.LevelUpInfoShown;
 
                 // Get custom level-up messages for this guild
                 var customMessages = await GetCustomLevelUpMessagesAsync(notification.GuildId);
@@ -890,6 +890,12 @@ public class XpRewardManager : INService
                     "Synchronized role rewards for user {UserId} in guild {GuildId} at level {Level}",
                     eventArgs.UserId, eventArgs.GuildId, eventArgs.NewLevel);
             }
+        }
+        catch (Discord.Net.HttpException ex) when (ex.DiscordCode is DiscordErrorCode.MissingPermissions
+                                           or DiscordErrorCode.InsufficientPermissions)
+        {
+            logger.LogWarning("Missing permissions to sync role rewards for user {UserId} in guild {GuildId}",
+                eventArgs.UserId, eventArgs.GuildId);
         }
         catch (Exception ex)
         {

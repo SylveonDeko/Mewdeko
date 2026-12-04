@@ -180,6 +180,52 @@ public class SlashRoles(
     }
 
     /// <summary>
+    ///     Sets a role's icon to an emoji, a custom emoji, an image link or an uploaded image, or removes it.
+    /// </summary>
+    /// <param name="role">The role to change.</param>
+    /// <param name="icon">The emoji, image link or "none".</param>
+    /// <param name="image">An image to use instead of the icon text.</param>
+    [SlashCommand("icon", "Sets or removes a role's icon")]
+    [RequireContext(ContextType.Guild)]
+    [CheckPermissions]
+    [SlashUserPerm(GuildPermission.ManageRoles)]
+    [RequireBotPermission(GuildPermission.ManageRoles)]
+    public async Task RoleIcon(
+        [Summary("role", "The role to change")] IRole role,
+        [Summary("icon", "An emoji, an image link or none to remove the icon")]
+        string? icon = null,
+        [Summary("image", "An image to use as the icon")] IAttachment? image = null)
+    {
+        var result = await Service.SetRoleIconAsync((SocketGuild)ctx.Guild, role, icon, image?.Url)
+            .ConfigureAwait(false);
+        var name = Format.Bold(role.Name);
+        switch (result)
+        {
+            case RoleIconResult.Set:
+                await ReplyConfirmAsync(Strings.RoleIconSet(ctx.Guild.Id, name)).ConfigureAwait(false);
+                break;
+            case RoleIconResult.Removed:
+                await ReplyConfirmAsync(Strings.RoleIconRemoved(ctx.Guild.Id, name)).ConfigureAwait(false);
+                break;
+            case RoleIconResult.Hierarchy:
+                await ReplyErrorAsync(Strings.RoleIconHierarchy(ctx.Guild.Id, name)).ConfigureAwait(false);
+                break;
+            case RoleIconResult.NoFeature:
+                await ReplyErrorAsync(Strings.RoleIconNoFeature(ctx.Guild.Id)).ConfigureAwait(false);
+                break;
+            case RoleIconResult.DownloadFailed:
+                await ReplyErrorAsync(Strings.RoleIconDownloadFailed(ctx.Guild.Id)).ConfigureAwait(false);
+                break;
+            case RoleIconResult.Usage:
+                await ReplyErrorAsync(Strings.RoleIconUsage(ctx.Guild.Id)).ConfigureAwait(false);
+                break;
+            default:
+                await ReplyErrorAsync(Strings.RoleIconFailed(ctx.Guild.Id)).ConfigureAwait(false);
+                break;
+        }
+    }
+
+    /// <summary>
     ///     Adds a role to a user, permanently or for a specified time duration.
     /// </summary>
     /// <param name="targetUser">The user to add the role to.</param>

@@ -200,9 +200,9 @@ public sealed class MewdekoPlayer : LavalinkPlayer
 
         // Create now playing display with integrated control buttons
         var nowPlayingComponents = await PrettyNowPlayingAsync(queue);
-
-        await TrySendAsync(musicChannel, c => c.SendMessageAsync(components: nowPlayingComponents,
-            flags: MessageFlags.ComponentsV2, allowedMentions: AllowedMentions.None));
+        if (nowPlayingComponents is not null)
+            await TrySendAsync(musicChannel, c => c.SendMessageAsync(components: nowPlayingComponents,
+                flags: MessageFlags.ComponentsV2, allowedMentions: AllowedMentions.None));
 
         if (DateTime.Now.Month == 4 && DateTime.Now.Day == 1 && !isAprilFoolsJokeRunning)
         {
@@ -554,10 +554,14 @@ public sealed class MewdekoPlayer : LavalinkPlayer
     /// <summary>
     ///     Gets a pretty now playing message for the player.
     /// </summary>
-    public async Task<MessageComponent> PrettyNowPlayingAsync(List<MewdekoTrack> queue)
+    public async Task<MessageComponent?> PrettyNowPlayingAsync(List<MewdekoTrack> queue)
     {
-        var currentTrack = await cache.GetCurrentTrack(GuildId);
-        var position = Position.Value.Position;
+        var currentTrack = await cache.GetCurrentTrack(GuildId)
+                           ?? queue.FirstOrDefault(x => x.Track.Identifier == CurrentTrack?.Identifier);
+        if (currentTrack is null || CurrentTrack is null)
+            return null;
+
+        var position = Position?.Position ?? TimeSpan.Zero;
         var duration = CurrentTrack.Duration;
         var (progressBar, percentage) = CreateProgressBar(position, duration);
         var settings = await GetMusicSettings();

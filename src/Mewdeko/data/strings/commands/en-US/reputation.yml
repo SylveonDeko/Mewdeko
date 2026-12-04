@@ -110,6 +110,11 @@ repchannel:
       name: multiplier
       optional: true
       type: decimal
+repchannellist:
+  args:
+    - ''
+  desc: 'Lists every channel with specific reputation settings.'
+  params: [ ]
 repcheck:
   args:
     - '@user'
@@ -277,6 +282,11 @@ repeventend:
       name: name
       optional: false
       type: string
+repeventlist:
+  args:
+    - ''
+  desc: 'Lists the reputation events that are currently running.'
+  params: [ ]
 repexport:
   args:
     - ''

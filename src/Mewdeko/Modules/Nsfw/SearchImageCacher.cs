@@ -349,6 +349,13 @@ public class SearchImageCacher : INService
         {
             if (ex is OperationCanceledException or TaskCanceledException)
                 return [];
+            if (ex is HttpRequestException or System.Text.Json.JsonException)
+            {
+                logger.LogWarning("Could not download images from {Type} (page {Page}): {Message}", type, page,
+                    ex.Message);
+                return [];
+            }
+
             logger.LogError(ex, "Error downloading an image:\nTags: {0}\nType: {1}\nPage: {2}\nMessage: {3}",
                 string.Join(", ", tags),
                 type,

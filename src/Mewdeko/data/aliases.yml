@@ -964,6 +964,9 @@ ctchain:
 ctallowbots:
   - ctallowbots
   - chattriggerallowbots
+ctmatchembeds:
+  - ctmatchembeds
+  - chattriggermatchembeds
 ctcounters:
   - ctcounters
   - chattriggercounters
@@ -2422,6 +2425,9 @@ repanonymous:
 repchannel:
   - repchannel
   - repch
+repchannellist:
+  - repchannellist
+  - repchannels
 repcheck:
   - repcheck
 repcommandbypass:
@@ -2541,6 +2547,9 @@ repeventcreate:
 repeventend:
   - repeventend
   - repee
+repeventlist:
+  - repeventlist
+  - repevents
 repexport:
   - repexport
   - repex
@@ -2718,6 +2727,9 @@ rolegreetwebhook:
 rolehoist:
   - rolehoist
   - rh
+roleicon:
+  - roleicon
+  - rolei
 roleid:
   - roleid
   - rid
@@ -4597,6 +4609,9 @@ statsactivityfilters:
   - statsactivityfilters
   - activityfilters
   - gamefilters
+newmemberrole:
+  - newmemberrole
+  - nmr
 statroleadd:
   - statroleadd
   - sradd
@@ -5169,3 +5184,30 @@ run:
 pullrunimages:
   - pullrunimages
   - pullruns
+reportuser:
+  - reportuser
+  - globalreport
+listcheck:
+  - listcheck
+  - globalcheck
+listappeal:
+  - listappeal
+  - globalappeal
+listqueue:
+  - listqueue
+  - globalqueue
+listapprove:
+  - listapprove
+  - globalapprove
+listreject:
+  - listreject
+  - globalreject
+listremove:
+  - listremove
+  - globalremove
+listappealapprove:
+  - listappealapprove
+  - globalappealapprove
+listappealreject:
+  - listappealreject
+  - globalappealreject

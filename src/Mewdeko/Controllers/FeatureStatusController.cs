@@ -271,6 +271,8 @@ public class FeatureStatusController(
             ["verification"] = async (db, _, g) =>
                 Of(await Check(db.VerificationSettings.Where(x => x.GuildId == g),
                     x => x.Enabled && x.ChannelId != null)),
+            ["globallist"] = async (db, _, g) =>
+                Of(await Check(db.GlobalListSettings.Where(x => x.GuildId == g), x => x.Enabled)),
             ["welcome-cards"] = async (db, _, g) =>
                 Of(await Check(db.MessageCards.Where(x => x.GuildId == g), x => x.Placement != CardPlacement.None)),
             ["automod"] = async (db, _, g) =>

@@ -986,6 +986,18 @@ public sealed class EventHandler : IDisposable
                     throw;
                 }
             }
+            catch (Discord.Net.HttpException ex) when (IsExpectedDiscordRefusal(ex))
+            {
+                RecordHandlerError(eventType, moduleName, args, ex);
+                logger.LogWarning(
+                    "Discord refused a request in module {ModuleName} while handling {EventType}: {Message}",
+                    moduleName, eventType, ex.Message);
+            }
+            catch (ObjectDisposedException) when (disposed)
+            {
+                logger.LogDebug("Skipped {EventType} in module {ModuleName} because the bot is shutting down",
+                    eventType, moduleName);
+            }
             catch (Exception ex)
             {
                 RecordHandlerError(eventType, moduleName, args, ex);
@@ -993,6 +1005,12 @@ public sealed class EventHandler : IDisposable
                     moduleName);
             }
         }
+    }
+
+    private static bool IsExpectedDiscordRefusal(Discord.Net.HttpException ex)
+    {
+        return ex.DiscordCode is DiscordErrorCode.MissingPermissions or DiscordErrorCode.InsufficientPermissions
+            or DiscordErrorCode.UnknownMessage or DiscordErrorCode.UnknownChannel;
     }
 
     private async Task ExecuteHandlerWithMetrics<T>(EventSubscription<T> subscription, T args, string eventType)
@@ -1376,6 +1394,13 @@ public sealed class EventHandler : IDisposable
                 try
                 {
                     await ExecuteHandlerByEventType(eventType, handler, args);
+                }
+                catch (Discord.Net.HttpException ex) when (IsExpectedDiscordRefusal(ex))
+                {
+                    RecordHandlerError(eventType, moduleName, args, ex);
+                    logger.LogWarning(
+                        "Discord refused a request in module {ModuleName} while handling {EventType}: {Message}",
+                        moduleName, eventType, ex.Message);
                 }
                 catch (Exception ex)
                 {

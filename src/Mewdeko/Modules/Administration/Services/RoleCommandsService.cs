@@ -1,6 +1,12 @@
-﻿using DataModel;
+﻿using System.IO;
+using System.Net;
+using System.Net.Http;
+using System.Net.Sockets;
+using System.Threading;
+using DataModel;
 using LinqToDB;
 using LinqToDB.Async;
+using Mewdeko.Modules.Minecraft.Services;
 
 namespace Mewdeko.Modules.Administration.Services;
 
@@ -12,6 +18,25 @@ public class RoleCommandsService : INService
     private readonly IDataConnectionFactory dbFactory;
     private readonly GuildSettingsService guildSettings;
     private readonly ILogger<RoleCommandsService> logger;
+
+    /// <summary>
+    ///     The HTTP client that downloads role icons. It only connects to public addresses, which also holds
+    ///     for every redirect it follows.
+    /// </summary>
+    private static readonly HttpClient IconHttp = new(new SocketsHttpHandler
+    {
+        ConnectCallback = ConnectToPublicHostAsync,
+        MaxAutomaticRedirections = 3,
+        PooledConnectionLifetime = TimeSpan.FromMinutes(5)
+    })
+    {
+        Timeout = TimeSpan.FromSeconds(10)
+    };
+
+    /// <summary>
+    ///     The largest role icon image Discord accepts, in bytes.
+    /// </summary>
+    private const int MaxRoleIconBytes = 256 * 1024;
 
 
     /// <summary>
@@ -294,4 +319,190 @@ public class RoleCommandsService : INService
             return false;
         }
     }
+
+    /// <summary>
+    ///     Sets a role's icon to an emoji, a custom emoji, an image link or an attached image, or removes it.
+    /// </summary>
+    /// <param name="guild">The guild the role belongs to.</param>
+    /// <param name="role">The role to change.</param>
+    /// <param name="icon">The emoji, image link or "none". Empty to use the attached image.</param>
+    /// <param name="attachmentUrl">The link of an image attached to the command, if any.</param>
+    /// <returns>What happened, so the caller can reply.</returns>
+    public async Task<RoleIconResult> SetRoleIconAsync(SocketGuild guild, IRole role, string? icon,
+        string? attachmentUrl)
+    {
+        if (role.Position >= guild.CurrentUser.Hierarchy)
+            return RoleIconResult.Hierarchy;
+
+        icon = icon?.Trim();
+        var removing = icon is not null && icon.ToLowerInvariant() is "none" or "remove" or "clear";
+        Stream? stream = null;
+        string? emoji = null;
+        try
+        {
+            if (!removing)
+            {
+                if (!guild.Features.HasFeature(GuildFeature.RoleIcons))
+                    return RoleIconResult.NoFeature;
+
+                if (RoleIconSource(icon, attachmentUrl) is { } url)
+                {
+                    stream = await DownloadIconAsync(url).ConfigureAwait(false);
+                    if (stream == null)
+                        return RoleIconResult.DownloadFailed;
+                }
+                else if (!string.IsNullOrEmpty(icon) && icon.Length <= 16 && !icon.Any(char.IsAsciiLetterOrDigit))
+                {
+                    emoji = icon;
+                }
+                else
+                {
+                    return RoleIconResult.Usage;
+                }
+            }
+
+            await role.ModifyAsync(x =>
+            {
+                if (stream != null)
+                    x.Icon = new Discord.Image(stream);
+                else if (emoji != null)
+                    x.Emoji = new Emoji(emoji);
+                else
+                {
+                    if (role.Icon != null)
+                        x.Icon = new Optional<Discord.Image?>(null);
+                    if (role.Emoji != null)
+                        x.Emoji = new Optional<Emoji>(null);
+                }
+            }).ConfigureAwait(false);
+            return removing ? RoleIconResult.Removed : RoleIconResult.Set;
+        }
+        catch (Exception ex)
+        {
+            logger.LogWarning(ex, "Could not set the icon of role {RoleId} in {GuildId}", role.Id, guild.Id);
+            return RoleIconResult.Failed;
+        }
+        finally
+        {
+            if (stream != null)
+                await stream.DisposeAsync().ConfigureAwait(false);
+        }
+    }
+
+    /// <summary>
+    ///     Works out which image link, if any, a role icon argument points to.
+    /// </summary>
+    /// <param name="icon">The icon argument the user gave.</param>
+    /// <param name="attachmentUrl">The link of an image attached to the command, if any.</param>
+    /// <returns>The image link, or null when the argument is not an image.</returns>
+    private static string? RoleIconSource(string? icon, string? attachmentUrl)
+    {
+        if (string.IsNullOrEmpty(icon))
+            return attachmentUrl;
+
+        if (Emote.TryParse(icon, out var emote))
+            return emote.Url;
+
+        return Uri.TryCreate(icon, UriKind.Absolute, out var uri) && uri.Scheme is "http" or "https"
+            ? icon
+            : null;
+    }
+
+    /// <summary>
+    ///     Downloads an image for use as a role icon.
+    /// </summary>
+    /// <param name="url">The image link.</param>
+    /// <returns>The image data, or null when it is not an image or is too large.</returns>
+    private async Task<MemoryStream?> DownloadIconAsync(string url)
+    {
+        try
+        {
+            using var response = await IconHttp.GetAsync(url, HttpCompletionOption.ResponseHeadersRead)
+                .ConfigureAwait(false);
+            var type = response.Content.Headers.ContentType?.MediaType;
+            if (!response.IsSuccessStatusCode || type is null || !type.StartsWith("image/"))
+                return null;
+
+            if (response.Content.Headers.ContentLength > MaxRoleIconBytes)
+                return null;
+
+            await using var body = await response.Content.ReadAsStreamAsync().ConfigureAwait(false);
+            var image = new MemoryStream();
+            var chunk = new byte[8192];
+            int read;
+            while ((read = await body.ReadAsync(chunk).ConfigureAwait(false)) > 0)
+            {
+                if (image.Length + read > MaxRoleIconBytes)
+                    return null;
+
+                image.Write(chunk, 0, read);
+            }
+
+            if (image.Length == 0)
+                return null;
+
+            image.Position = 0;
+            return image;
+        }
+        catch (Exception ex)
+        {
+            logger.LogWarning(ex, "Could not download role icon {Url}", url);
+            return null;
+        }
+    }
+
+    /// <summary>
+    ///     Opens the connection for a role icon download, and refuses a host that resolves to an address
+    ///     that is not public.
+    /// </summary>
+    /// <param name="context">The connection being opened.</param>
+    /// <param name="token">Cancels the connection attempt.</param>
+    /// <returns>The connected stream.</returns>
+    private static async ValueTask<Stream> ConnectToPublicHostAsync(SocketsHttpConnectionContext context,
+        CancellationToken token)
+    {
+        var addresses = await Dns.GetHostAddressesAsync(context.DnsEndPoint.Host, token).ConfigureAwait(false);
+        if (addresses.Length == 0 || addresses.Any(MinecraftService.IsPrivateOrReserved))
+            throw new HttpRequestException($"{context.DnsEndPoint.Host} is not a public host");
+
+        var socket = new Socket(SocketType.Stream, ProtocolType.Tcp) { NoDelay = true };
+        try
+        {
+            await socket.ConnectAsync(new IPEndPoint(addresses[0], context.DnsEndPoint.Port), token)
+                .ConfigureAwait(false);
+            return new NetworkStream(socket, true);
+        }
+        catch
+        {
+            socket.Dispose();
+            throw;
+        }
+    }
+}
+
+/// <summary>
+///     The outcome of trying to change a role's icon.
+/// </summary>
+public enum RoleIconResult
+{
+    /// <summary>The icon was set.</summary>
+    Set,
+
+    /// <summary>The icon was removed.</summary>
+    Removed,
+
+    /// <summary>The role is above the bot's highest role.</summary>
+    Hierarchy,
+
+    /// <summary>The server cannot use role icons.</summary>
+    NoFeature,
+
+    /// <summary>The image could not be downloaded or is not allowed.</summary>
+    DownloadFailed,
+
+    /// <summary>The argument was not an emoji, image link or attachment.</summary>
+    Usage,
+
+    /// <summary>Discord rejected the change.</summary>
+    Failed
 }

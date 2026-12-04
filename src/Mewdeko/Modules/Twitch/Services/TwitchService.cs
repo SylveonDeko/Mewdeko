@@ -2192,7 +2192,7 @@ public class TwitchService : INService, IReadyExecutor
     {
         if (helixApi is null || channelToGuild.IsEmpty) return;
 
-        var logins = channelToGuild.Keys.ToList();
+        var logins = channelToGuild.Keys.Where(x => !string.IsNullOrWhiteSpace(x)).ToList();
         if (logins.Count == 0) return;
 
         var token = await helixApi.Auth.GetAccessTokenAsync();

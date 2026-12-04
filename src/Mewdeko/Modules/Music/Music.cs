@@ -348,6 +348,9 @@ public partial class Music(
 
 
             var components = await player.PrettyNowPlayingAsync(queue);
+            if (components is null)
+                return;
+
             await ctx.Channel.SendMessageAsync(components: components,
                 flags: MessageFlags.ComponentsV2, allowedMentions: AllowedMentions.None).ConfigureAwait(false);
         }

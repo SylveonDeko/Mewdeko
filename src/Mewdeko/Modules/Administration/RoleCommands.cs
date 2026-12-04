@@ -712,6 +712,52 @@ public partial class Administration
         }
 
         /// <summary>
+        ///     Sets a role's icon to an emoji, a custom emoji, an image link or an attached image, or removes it with
+        ///     "none".
+        /// </summary>
+        /// <remarks>
+        ///     Discord only allows role icons in servers that have unlocked them with boosts.
+        /// </remarks>
+        /// <param name="role">The role to change.</param>
+        /// <param name="icon">The emoji, image link or "none". Leave empty to use an attached image.</param>
+        /// <returns>A task representing the asynchronous operation.</returns>
+        [Cmd]
+        [Aliases]
+        [RequireContext(ContextType.Guild)]
+        [UserPerm(GuildPermission.ManageRoles)]
+        [BotPerm(GuildPermission.ManageRoles)]
+        public async Task RoleIcon(IRole role, [Remainder] string? icon = null)
+        {
+            var result = await Service.SetRoleIconAsync((SocketGuild)ctx.Guild, role, icon,
+                ctx.Message.Attachments.FirstOrDefault()?.Url).ConfigureAwait(false);
+            var name = Format.Bold(role.Name);
+            switch (result)
+            {
+                case RoleIconResult.Set:
+                    await ReplyConfirmAsync(Strings.RoleIconSet(ctx.Guild.Id, name)).ConfigureAwait(false);
+                    break;
+                case RoleIconResult.Removed:
+                    await ReplyConfirmAsync(Strings.RoleIconRemoved(ctx.Guild.Id, name)).ConfigureAwait(false);
+                    break;
+                case RoleIconResult.Hierarchy:
+                    await ReplyErrorAsync(Strings.RoleIconHierarchy(ctx.Guild.Id, name)).ConfigureAwait(false);
+                    break;
+                case RoleIconResult.NoFeature:
+                    await ReplyErrorAsync(Strings.RoleIconNoFeature(ctx.Guild.Id)).ConfigureAwait(false);
+                    break;
+                case RoleIconResult.DownloadFailed:
+                    await ReplyErrorAsync(Strings.RoleIconDownloadFailed(ctx.Guild.Id)).ConfigureAwait(false);
+                    break;
+                case RoleIconResult.Usage:
+                    await ReplyErrorAsync(Strings.RoleIconUsage(ctx.Guild.Id)).ConfigureAwait(false);
+                    break;
+                default:
+                    await ReplyErrorAsync(Strings.RoleIconFailed(ctx.Guild.Id)).ConfigureAwait(false);
+                    break;
+            }
+        }
+
+        /// <summary>
         ///     Displays the hexadecimal color value of the specified role.
         /// </summary>
         /// <remarks>

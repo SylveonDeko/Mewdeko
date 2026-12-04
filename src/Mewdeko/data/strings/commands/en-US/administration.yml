@@ -4307,6 +4307,21 @@ rolehoist:
       name: role
       optional: false
       type: IRole
+roleicon:
+  args:
+    - '@role 🌱'
+    - '@role https://example.com/icon.png'
+    - '@role none'
+  desc: 'Sets a role''s icon to an emoji, a custom emoji, an image link or an attached image. Use none to remove it. The server needs to have unlocked role icons.'
+  params:
+    - desc: 'The role to change.'
+      name: role
+      optional: false
+      type: IRole
+    - desc: 'The emoji, image link or none. Leave it empty to use an attached image.'
+      name: icon
+      optional: true
+      type: string
 rolehoist_IRole:
   args:
     - '@role'

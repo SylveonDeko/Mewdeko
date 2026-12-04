@@ -72,6 +72,12 @@ public class AutoPublishService : INService
         {
             await msg.CrosspostAsync();
         }
+        catch (Discord.Net.HttpException e) when (e.DiscordCode is DiscordErrorCode.UnknownMessage
+                                          or DiscordErrorCode.MissingPermissions
+                                          or DiscordErrorCode.InsufficientPermissions)
+        {
+            logger.LogDebug(e, "Could not publish message {MessageId} in {ChannelId}", msg.Id, channel.Id);
+        }
         catch (Exception e)
         {
             logger.LogError(e, "Unable to publish message:");

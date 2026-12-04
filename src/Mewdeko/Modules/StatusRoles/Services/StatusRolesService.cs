@@ -186,7 +186,7 @@ public class StatusRolesService : INService
         }
         catch
         {
-            logger.LogError("Unable to remove statusroles in {Guild} due to permission issues", user.Guild);
+            logger.LogWarning("Unable to remove statusroles in {Guild} due to permission issues", user.Guild);
         }
     }
 
@@ -198,7 +198,7 @@ public class StatusRolesService : INService
         }
         catch
         {
-            logger.LogError("Unable to add statusroles in {Guild} due to permission issues", user.Guild);
+            logger.LogWarning("Unable to add statusroles in {Guild} due to permission issues", user.Guild);
         }
     }
 

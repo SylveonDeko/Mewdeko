@@ -386,10 +386,26 @@ public class CommandHandler : INService
 
             if (!result.IsSuccess)
             {
-                await ctx.Interaction
-                    .SendEphemeralErrorAsync($"Command failed for the following reason:\n{result.ErrorReason}",
-                        bss.Data)
-                    .ConfigureAwait(false);
+                var failureText = $"Command failed for the following reason:\n{result.ErrorReason}";
+                try
+                {
+                    if (ctx.Interaction.HasResponded)
+                    {
+                        await ctx.Interaction.FollowupAsync(
+                                embed: new EmbedBuilder().WithErrorColor().WithDescription(failureText).Build(),
+                                ephemeral: true)
+                            .ConfigureAwait(false);
+                    }
+                    else
+                    {
+                        await ctx.Interaction.SendEphemeralErrorAsync(failureText, bss.Data).ConfigureAwait(false);
+                    }
+                }
+                catch (Exception ex) when (ex is TimeoutException or InvalidOperationException or HttpException)
+                {
+                    logger.LogDebug(ex, "Could not tell the user that {Command} failed", slashInfo?.Name);
+                }
+
                 if (bss.Data.LogCommandExecutions)
                 {
                     logger.LogWarning(

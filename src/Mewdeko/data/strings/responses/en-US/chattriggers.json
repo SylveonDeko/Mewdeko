@@ -4,6 +4,7 @@
   "ct_active_hours": "Active Hours",
   "ct_blocks_title": "Chat Trigger Blocks",
   "ct_allow_bots": "Responds To Bots",
+  "ct_match_embeds": "Matches Embeds",
   "ct_category": "Category",
   "ct_category_cleared": "Chat trigger {0} is no longer in a category.",
   "ct_category_none": "No triggers are in a category named `{0}`.",

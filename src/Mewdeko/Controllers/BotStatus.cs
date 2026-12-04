@@ -33,12 +33,21 @@ public class BotStatus(DiscordShardedClient client, StatsService statsService, C
         var creds = new BotCredentials();
         var clients = client.Shards;
         var rest = client.Rest;
-        var curUser = await rest.GetUserAsync(client.CurrentUser.Id);
+        string? banner = null;
+        try
+        {
+            var curUser = await rest.GetUserAsync(client.CurrentUser.Id);
+            banner = curUser?.GetBannerUrl(size: 4096);
+        }
+        catch (Exception)
+        {
+        }
+
         var toReturn = new BotStatusModel
         {
             BotName = client.CurrentUser.GlobalName ?? client.CurrentUser.Username,
             BotAvatar = client.CurrentUser.GetAvatarUrl(size: 2048),
-            BotBanner = curUser.GetBannerUrl(size: 4096),
+            BotBanner = banner,
             BotLatency = client.Latency,
             BotVersion = StatsService.BotVersion,
             CommandsCount = commandService.Commands.Distinct(x => x.Name).Count(),
@@ -71,4 +80,4 @@ public class BotStatus(DiscordShardedClient client, StatsService statsService, C
     {
         return BuildInfo.GitSha ?? "Unknown";
     }
-}
+}

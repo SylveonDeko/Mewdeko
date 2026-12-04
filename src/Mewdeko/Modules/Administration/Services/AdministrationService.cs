@@ -403,7 +403,13 @@ public class AdministrationService : INService
 
             using var response = await httpClient.SendAsync(request).ConfigureAwait(false);
 
-            response.EnsureSuccessStatusCode();
+            if (!response.IsSuccessStatusCode)
+            {
+                var body = await response.Content.ReadAsStringAsync().ConfigureAwait(false);
+                throw new HttpRequestException(
+                    $"Response status code does not indicate success: {(int)response.StatusCode}. {body}", null,
+                    response.StatusCode);
+            }
         }
     }
 
