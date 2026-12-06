@@ -9,6 +9,8 @@ using Mewdeko.Database.DbContextStuff;
 using Mewdeko.Modules.Twitch.Common;
 using Mewdeko.Services.Strings;
 using TwitchLib.Api;
+using TwitchLib.Api.Core.Exceptions;
+using TwitchLib.Api.Helix.Models.Streams.GetStreams;
 
 namespace Mewdeko.Modules.Twitch.Services;
 
@@ -133,7 +135,14 @@ public class TwitchService : INService, IReadyExecutor
         foreach (var cfg in configs)
             channelToGuild[cfg.TwitchChannel] = cfg.GuildId;
 
-        helixApi = new TwitchAPI
+        helixApi = CreateHelixApi();
+
+        logger.LogInformation("Loaded {Count} Twitch channel config(s) for EventSub/Helix", channelToGuild.Count);
+    }
+
+    private TwitchAPI CreateHelixApi()
+    {
+        return new TwitchAPI
         {
             Helix =
             {
@@ -143,8 +152,6 @@ public class TwitchService : INService, IReadyExecutor
                 }
             }
         };
-
-        logger.LogInformation("Loaded {Count} Twitch channel config(s) for EventSub/Helix", channelToGuild.Count);
     }
 
     /// <summary>
@@ -2198,7 +2205,17 @@ public class TwitchService : INService, IReadyExecutor
         var token = await helixApi.Auth.GetAccessTokenAsync();
         if (token is null) return;
 
-        var response = await helixApi.Helix.Streams.GetStreamsAsync(userLogins: logins);
+        GetStreamsResponse response;
+        try
+        {
+            response = await helixApi.Helix.Streams.GetStreamsAsync(userLogins: logins);
+        }
+        catch (BadScopeException)
+        {
+            helixApi = CreateHelixApi();
+            response = await helixApi.Helix.Streams.GetStreamsAsync(userLogins: logins);
+        }
+
         var liveLogins = new HashSet<string>(
             response.Streams.Select(s => s.UserLogin.ToLowerInvariant()),
             StringComparer.OrdinalIgnoreCase);

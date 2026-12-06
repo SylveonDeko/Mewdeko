@@ -475,7 +475,7 @@ public partial class Permissions
             // Check if word exists
             var exists = await db.FilteredWords
                 .AnyAsync(fw => fw.GuildId == guildId &&
-                                fw.Word.Trim().ToLowerInvariant() == word);
+                                fw.Word.Trim().ToLower() == word);
 
             if (!exists)
             {
@@ -493,7 +493,7 @@ public partial class Permissions
                 // Remove existing filter word
                 await db.FilteredWords
                     .Where(fw => fw.GuildId == guildId &&
-                                 fw.Word.Trim().ToLowerInvariant() == word)
+                                 fw.Word.Trim().ToLower() == word)
                     .DeleteAsync();
 
                 Service.InvalidateCache(guildId);
