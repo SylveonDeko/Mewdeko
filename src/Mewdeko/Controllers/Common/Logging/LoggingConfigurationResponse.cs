@@ -21,6 +21,11 @@ public class LoggingConfigurationResponse
     public List<ulong> IgnoredChannels { get; set; } = new();
 
     /// <summary>
+    ///     Channels and categories whose logs go to a chosen log channel
+    /// </summary>
+    public List<LogSourceRouteModel> SourceRoutes { get; set; } = new();
+
+    /// <summary>
     ///     Prefixes whose messages are skipped by message edit and delete logs
     /// </summary>
     public List<string> IgnorePrefixes { get; set; } = new();

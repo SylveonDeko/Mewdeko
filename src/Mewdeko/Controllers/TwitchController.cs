@@ -239,6 +239,7 @@ public class TwitchController : ControllerBase
             HasBotAccount = bot is not null,
             HasChannelAuthorization = channel is not null,
             UseEventSub = config?.UseEventSub ?? true,
+            NotifyOffline = config?.NotifyOffline ?? true,
             BotUsername = bot?.TwitchUsername,
             BotDisplayName = bot?.DisplayName,
             ChannelUsername = channel?.TwitchUsername ?? config?.TwitchChannel,
@@ -882,6 +883,7 @@ public class TwitchController : ControllerBase
             CommandPrefix = config.CommandPrefix,
             Enabled = config.Enabled,
             UseEventSub = config.UseEventSub,
+            NotifyOffline = config.NotifyOffline,
             Language = config.Language,
             GoLiveChannelId = config.GoLiveChannelId,
             GoLiveMessage = config.GoLiveMessage,
@@ -909,6 +911,9 @@ public class TwitchController : ControllerBase
 
         if (request.UseEventSub.HasValue)
             config.UseEventSub = request.UseEventSub.Value;
+
+        if (request.NotifyOffline.HasValue)
+            config.NotifyOffline = request.NotifyOffline.Value;
 
         if (request.Language is not null)
             config.Language = string.IsNullOrWhiteSpace(request.Language) ? null : request.Language;

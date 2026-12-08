@@ -88,6 +88,11 @@ public class TwitchOAuthStatusResponse
     public bool UseEventSub { get; set; }
 
     /// <summary>
+    ///     Gets or sets whether a notice is posted when the stream ends.
+    /// </summary>
+    public bool NotifyOffline { get; set; }
+
+    /// <summary>
     ///     Gets or sets the Twitch bot login name.
     /// </summary>
     public string? BotUsername { get; set; }
@@ -199,6 +204,11 @@ public class TwitchConfigUpdateRequest
     public bool? UseEventSub { get; set; }
 
     /// <summary>
+    ///     Gets or sets whether a notice is posted when the stream ends.
+    /// </summary>
+    public bool? NotifyOffline { get; set; }
+
+    /// <summary>
     ///     Gets or sets the Twitch chat localization override.
     /// </summary>
     public string? Language { get; set; }
@@ -263,6 +273,11 @@ public class TwitchConfigResponse
     ///     Gets or sets whether EventSub is enabled.
     /// </summary>
     public bool UseEventSub { get; set; }
+
+    /// <summary>
+    ///     Gets or sets whether a notice is posted when the stream ends.
+    /// </summary>
+    public bool NotifyOffline { get; set; }
 
     /// <summary>
     ///     Gets or sets the Twitch chat localization override.

@@ -409,6 +409,55 @@ public partial class Administration
         }
 
         /// <summary>
+        ///     Sends logs about a channel or category to a chosen log channel, or removes that route.
+        /// </summary>
+        /// <param name="source">The channel or category the logs are about.</param>
+        /// <param name="logChannel">The channel the logs go to. Leave empty to remove the route.</param>
+        /// <example>.logroute #private-chat #private-logs</example>
+        /// <example>.logroute #private-chat</example>
+        [Cmd]
+        [Aliases]
+        [RequireContext(ContextType.Guild)]
+        [UserPerm(GuildPermission.Administrator)]
+        public async Task LogRoute(IGuildChannel source, ITextChannel? logChannel = null)
+        {
+            if (logChannel is null)
+            {
+                var removed = await Service.RemoveSourceRoute(ctx.Guild.Id, source.Id);
+                await ctx.Channel.SendConfirmAsync(removed
+                    ? Strings.LogRouteRemoved(ctx.Guild.Id, $"<#{source.Id}>")
+                    : Strings.LogRouteNone(ctx.Guild.Id, $"<#{source.Id}>")).ConfigureAwait(false);
+                return;
+            }
+
+            await Service.SetSourceRoute(ctx.Guild.Id, source.Id, logChannel.Id);
+            await ctx.Channel.SendConfirmAsync(Strings.LogRouteSet(ctx.Guild.Id, $"<#{source.Id}>",
+                logChannel.Mention)).ConfigureAwait(false);
+        }
+
+        /// <summary>
+        ///     Lists every log route.
+        /// </summary>
+        /// <example>.logroutes</example>
+        [Cmd]
+        [Aliases]
+        [RequireContext(ContextType.Guild)]
+        [UserPerm(GuildPermission.Administrator)]
+        public async Task LogRoutes()
+        {
+            var routes = Service.GetSourceRoutes(ctx.Guild.Id);
+            if (routes.Count == 0)
+            {
+                await ctx.Channel.SendConfirmAsync(Strings.LogRouteListEmpty(ctx.Guild.Id)).ConfigureAwait(false);
+                return;
+            }
+
+            var lines = routes.Select(r => Strings.LogRouteLine(ctx.Guild.Id, r.Key, r.Value));
+            await ctx.Channel.SendConfirmAsync(Strings.LogRouteList(ctx.Guild.Id), string.Join("\n", lines))
+                .ConfigureAwait(false);
+        }
+
+        /// <summary>
         ///     Creates a private Logs category with channels for each kind of log and routes every log type to them.
         /// </summary>
         /// <remarks>

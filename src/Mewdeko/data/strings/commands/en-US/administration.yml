@@ -3296,6 +3296,25 @@ logignorelist:
     - ''
   desc: 'Lists all channels that are currently ignored for logging.'
   params: [ ]
+logroute:
+  args:
+    - '#private-chat #private-logs'
+    - '#private-chat'
+  desc: 'Sends logs about a channel or category to a chosen log channel. Leave the log channel out to remove the route.'
+  params:
+    - desc: 'The channel or category the logs are about.'
+      name: source
+      optional: false
+      type: IGuildChannel
+    - desc: 'The channel the logs go to.'
+      name: logChannel
+      optional: true
+      type: ITextChannel
+logroutes:
+  args:
+    - ''
+  desc: 'Lists every log route.'
+  params: [ ]
 logimport:
   args:
     - '[code]'

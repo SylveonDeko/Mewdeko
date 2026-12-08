@@ -335,7 +335,11 @@ public class ConfigCleanupService(
             new CleanupTarget("Join role timeout", "JoinRoleTimeoutSettings", "ActionRoleId", CleanupKind.Role,
                 CleanupAction.Clear),
             new CleanupTarget("Join role timeout", "JoinRoleTimeoutSettings", "LogChannelId", CleanupKind.Channel,
-                CleanupAction.Clear)
+                CleanupAction.Clear),
+            new CleanupTarget("Logging", "LogSourceRoutes", "SourceId", CleanupKind.Channel,
+                CleanupAction.DeleteRow),
+            new CleanupTarget("Logging", "LogSourceRoutes", "LogChannelId", CleanupKind.Channel,
+                CleanupAction.DeleteRow)
         ]);
 
         return targets;

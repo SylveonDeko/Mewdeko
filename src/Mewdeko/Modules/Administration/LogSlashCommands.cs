@@ -381,6 +381,58 @@ public class LogSlashCommands : MewdekoSlashModuleBase<LogCommandService>
     }
 
     /// <summary>
+    ///     Sends logs about a channel or category to a chosen log channel, or removes that route.
+    /// </summary>
+    /// <param name="source">The channel or category the logs are about.</param>
+    /// <param name="channel">The channel the logs go to. Leave empty to remove the route.</param>
+    [SlashCommand("route", "Send logs about a channel or category to a chosen log channel")]
+    [RequireContext(ContextType.Guild)]
+    [CheckPermissions]
+    [SlashUserPerm(GuildPermission.Administrator)]
+    public async Task LogRoute(
+        [Summary("source", "The channel or category the logs are about")]
+        IGuildChannel source,
+        [Summary("channel", "Where the logs go, leave empty to remove the route")]
+        ITextChannel? channel = null)
+    {
+        if (channel is null)
+        {
+            var removed = await Service.RemoveSourceRoute(ctx.Guild.Id, source.Id);
+            await ConfirmAsync(removed
+                ? Strings.LogRouteRemoved(ctx.Guild.Id, $"<#{source.Id}>")
+                : Strings.LogRouteNone(ctx.Guild.Id, $"<#{source.Id}>")).ConfigureAwait(false);
+            return;
+        }
+
+        await Service.SetSourceRoute(ctx.Guild.Id, source.Id, channel.Id);
+        await ConfirmAsync(Strings.LogRouteSet(ctx.Guild.Id, $"<#{source.Id}>", channel.Mention))
+            .ConfigureAwait(false);
+    }
+
+    /// <summary>
+    ///     Lists every log route.
+    /// </summary>
+    [SlashCommand("route-list", "Lists every log route")]
+    [RequireContext(ContextType.Guild)]
+    [CheckPermissions]
+    [SlashUserPerm(GuildPermission.Administrator)]
+    public async Task LogRoutes()
+    {
+        var routes = Service.GetSourceRoutes(ctx.Guild.Id);
+        if (routes.Count == 0)
+        {
+            await ConfirmAsync(Strings.LogRouteListEmpty(ctx.Guild.Id)).ConfigureAwait(false);
+            return;
+        }
+
+        var lines = routes.Select(r => Strings.LogRouteLine(ctx.Guild.Id, r.Key, r.Value));
+        await ctx.Interaction.RespondAsync(embed: new EmbedBuilder().WithOkColor()
+            .WithTitle(Strings.LogRouteList(ctx.Guild.Id))
+            .WithDescription(string.Join("\n", lines)).Build())
+            .ConfigureAwait(false);
+    }
+
+    /// <summary>
     ///     Lists all channels that are currently ignored for logging.
     /// </summary>
     [SlashCommand("ignore-list", "Lists every channel ignored for logging")]

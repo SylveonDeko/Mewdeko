@@ -38,6 +38,7 @@ public class LoggingController(
         {
             Enabled = logSettings != null,
             IgnoredChannels = ignoredChannels.ToList(),
+            SourceRoutes = SourceRouteModels(guildId),
             LogTypes = new Dictionary<string, ulong?>()
         };
 
@@ -209,6 +210,37 @@ public class LoggingController(
         {
             success = true, message = "All ignored channels cleared"
         });
+    }
+
+    /// <summary>
+    ///     Replaces the channels and categories whose logs go to a chosen log channel
+    /// </summary>
+    [HttpPut("source-routes")]
+    public async Task<IActionResult> SetSourceRoutes(ulong guildId, [FromBody] SetSourceRoutesRequest request)
+    {
+        auditContext.RecordBefore(SourceRouteModels(guildId));
+        var routes = (request.Routes ?? [])
+            .Where(r => r.SourceId != 0 && r.LogChannelId != 0)
+            .GroupBy(r => r.SourceId)
+            .ToDictionary(r => r.Key, r => r.Last().LogChannelId);
+        await logService.UpdateSourceRoutesAsync(guildId, routes);
+        var saved = SourceRouteModels(guildId);
+        auditContext.RecordAfter(saved);
+
+        return Ok(new
+        {
+            success = true, sourceRoutes = saved
+        });
+    }
+
+    private List<LogSourceRouteModel> SourceRouteModels(ulong guildId)
+    {
+        return logService.GetSourceRoutes(guildId)
+            .Select(r => new LogSourceRouteModel
+            {
+                SourceId = r.Key, LogChannelId = r.Value
+            })
+            .ToList();
     }
 
     /// <summary>

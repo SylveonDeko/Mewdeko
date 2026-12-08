@@ -29,6 +29,9 @@ public class TwitchGuildConfig
     [Column("GoLiveMessage")]
     public string? GoLiveMessage { get; set; }
 
+    [Column("NotifyOffline")]
+    public bool NotifyOffline { get; set; } = true;
+
     [Column("SubNotificationChannelId")]
     public ulong? SubNotificationChannelId { get; set; }
 

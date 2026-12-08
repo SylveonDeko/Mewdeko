@@ -10,6 +10,7 @@ using Discord.Rest;
 using LinqToDB;
 using LinqToDB.Async;
 using Mewdeko.Common.ModuleBehaviors;
+using Mewdeko.Modules.Administration.Common;
 using Mewdeko.Modules.Moderation.Services;
 using Mewdeko.Services.Analytics;
 using Mewdeko.Services.Strings;
@@ -255,6 +256,13 @@ public class LogCommandService(
         public Dictionary<string, ExportedChannel> Types { get; set; } = new();
         public List<ExportedChannel> Ignored { get; set; } = [];
         public List<string> Prefixes { get; set; } = [];
+        public List<ExportedRoute> Routes { get; set; } = [];
+    }
+
+    private sealed class ExportedRoute
+    {
+        public ExportedChannel Source { get; set; } = new();
+        public ExportedChannel Target { get; set; } = new();
     }
 
     private sealed class ExportedChannel
@@ -270,6 +278,8 @@ public class LogCommandService(
     ///     Cache of ignored channels per guild
     /// </summary>
     private readonly ConcurrentDictionary<ulong, HashSet<ulong>> ignoredChannelsCache = new();
+
+    private readonly ConcurrentDictionary<ulong, IReadOnlyDictionary<ulong, ulong>> sourceRoutesCache = new();
 
     /// <summary>
     ///     Reaction events batching system to prevent spam in high-activity servers
@@ -306,6 +316,13 @@ public class LogCommandService(
             foreach (var group in allIgnoredChannels.GroupBy(ic => ic.GuildId))
             {
                 ignoredChannelsCache[group.Key] = group.Select(ic => ic.ChannelId).ToHashSet();
+            }
+
+            var allSourceRoutes = await db.GetTable<LogSourceRoute>().ToListAsync().ConfigureAwait(false);
+            foreach (var group in allSourceRoutes.GroupBy(r => r.GuildId))
+            {
+                sourceRoutesCache[group.Key] = group.GroupBy(r => r.SourceId)
+                    .ToDictionary(r => r.Key, r => r.First().LogChannelId);
             }
         }
         catch (Exception ex)
@@ -935,8 +952,8 @@ public class LogCommandService(
             if (logSetting.ThreadCreatedId is null or 0)
                 return;
 
-            if (socketThreadChannel.Guild.GetTextChannel(logSetting.ThreadCreatedId
-                    .Value) is not IThreadChannel channel)
+            if (socketThreadChannel.Guild.GetTextChannel(RouteLog(socketThreadChannel.Guild,
+                    logSetting.ThreadCreatedId.Value, socketThreadChannel)) is not IThreadChannel channel)
                 return;
 
             var components = new ComponentBuilderV2()
@@ -1135,7 +1152,8 @@ public class LogCommandService(
             if (logSetting.ThreadDeletedId is null or 0)
                 return;
 
-            var channel = deletedThread.Guild.GetTextChannel(logSetting.ThreadDeletedId.Value);
+            var channel = deletedThread.Guild.GetTextChannel(RouteLog(deletedThread.Guild,
+                logSetting.ThreadDeletedId.Value, deletedThread));
             if (channel is null)
                 return;
 
@@ -1186,7 +1204,7 @@ public class LogCommandService(
             if (logSetting.ThreadUpdatedId is null or 0)
                 return;
 
-            var channel = arsg2.Guild.GetTextChannel(logSetting.ThreadUpdatedId.Value);
+            var channel = arsg2.Guild.GetTextChannel(RouteLog(arsg2.Guild, logSetting.ThreadUpdatedId.Value, arsg2));
             if (channel is null)
                 return;
 
@@ -1290,7 +1308,8 @@ public class LogCommandService(
                 StartsWithIgnoredPrefix(logSetting, args2.Content))
                 return;
 
-            var channel = guildChannel.Guild.GetTextChannel(logSetting.MessageUpdatedId.Value);
+            var channel = guildChannel.Guild.GetTextChannel(RouteLog(guildChannel.Guild,
+                logSetting.MessageUpdatedId.Value, guildChannel));
             if (channel is null)
                 return;
 
@@ -1380,7 +1399,8 @@ public class LogCommandService(
             if (StartsWithIgnoredPrefix(logSetting, message.Content))
                 return;
 
-            var logChannel = guildChannel.Guild.GetTextChannel(logSetting.MessageDeletedId.Value);
+            var logChannel = guildChannel.Guild.GetTextChannel(RouteLog(guildChannel.Guild,
+                logSetting.MessageDeletedId.Value, guildChannel));
             if (logChannel is null)
                 return;
 
@@ -1883,7 +1903,8 @@ public class LogCommandService(
             if (logSetting.ChannelCreatedId is null or 0)
                 return;
 
-            var logChannel = channel.Guild.GetTextChannel(logSetting.ChannelCreatedId.Value);
+            var logChannel = channel.Guild.GetTextChannel(RouteLog(channel.Guild,
+                logSetting.ChannelCreatedId.Value, channel));
             if (logChannel is null)
                 return;
 
@@ -1937,7 +1958,8 @@ public class LogCommandService(
             if (logSetting.ChannelDestroyedId is null or 0)
                 return;
 
-            var logChannel = channel.Guild.GetTextChannel(logSetting.ChannelDestroyedId.Value);
+            var logChannel = channel.Guild.GetTextChannel(RouteLog(channel.Guild,
+                logSetting.ChannelDestroyedId.Value, channel));
             if (logChannel is null)
                 return;
 
@@ -1993,7 +2015,8 @@ public class LogCommandService(
             if (logSetting.ChannelUpdatedId is null or 0)
                 return;
 
-            var logChannel = channel.Guild.GetTextChannel(logSetting.ChannelUpdatedId.Value);
+            var logChannel = channel.Guild.GetTextChannel(RouteLog(channel.Guild,
+                logSetting.ChannelUpdatedId.Value, channel2));
             if (logChannel is null)
                 return;
 
@@ -2138,7 +2161,8 @@ public class LogCommandService(
             if (logSetting.LogVoicePresenceId is null or 0)
                 return;
 
-            var logChannel = await guildUser.Guild.GetTextChannelAsync(logSetting.LogVoicePresenceId.Value);
+            var logChannel = await guildUser.Guild.GetTextChannelAsync(RouteLog(guildUser.Guild,
+                logSetting.LogVoicePresenceId.Value, newState.VoiceChannel ?? oldState.VoiceChannel));
             if (logChannel is null)
                 return;
 
@@ -2967,7 +2991,25 @@ public class LogCommandService(
                 });
         }
 
-        if (export.Types.Count == 0 && export.Ignored.Count == 0 && export.Prefixes.Count == 0)
+        var sources = (await guild.GetChannelsAsync().ConfigureAwait(false)).ToDictionary(c => c.Id);
+        foreach (var (sourceId, logChannelId) in GetSourceRoutes(guild.Id))
+        {
+            if (sources.TryGetValue(sourceId, out var source) && channels.TryGetValue(logChannelId, out var target))
+                export.Routes.Add(new ExportedRoute
+                {
+                    Source = new ExportedChannel
+                    {
+                        Id = source.Id, Name = source.Name
+                    },
+                    Target = new ExportedChannel
+                    {
+                        Id = target.Id, Name = target.Name
+                    }
+                });
+        }
+
+        if (export.Types.Count == 0 && export.Ignored.Count == 0 && export.Prefixes.Count == 0 &&
+            export.Routes.Count == 0)
             return null;
 
         var json = JsonSerializer.Serialize(export, new JsonSerializerOptions
@@ -3050,6 +3092,25 @@ public class LogCommandService(
         }).ConfigureAwait(false);
 
         await UpdateIgnoredChannelsAsync(guild.Id, ignored).ConfigureAwait(false);
+
+        var sources = (await guild.GetChannelsAsync().ConfigureAwait(false)).ToList();
+        var sourceRoutes = new Dictionary<ulong, ulong>();
+        foreach (var route in export.Routes)
+        {
+            var source = sources.FirstOrDefault(c => c.Id == route.Source.Id)
+                         ?? sources.FirstOrDefault(c =>
+                             c.Name.Equals(route.Source.Name, StringComparison.OrdinalIgnoreCase));
+            if (source is null)
+            {
+                unmapped.Add($"#{route.Source.Name}");
+                continue;
+            }
+
+            if (Resolve(route.Target) is { } target)
+                sourceRoutes[source.Id] = target.Id;
+        }
+
+        await UpdateSourceRoutesAsync(guild.Id, sourceRoutes).ConfigureAwait(false);
         return new LogImportResult(routes.Count, unmapped.ToList(), true);
     }
 
@@ -3436,7 +3497,8 @@ public class LogCommandService(
         if (!GuildLogSettings.TryGetValue(guildChannel.Guild.Id, out var logSetting) ||
             logSetting.InviteLinkPostedId is null or 0 ||
             IsChannelIgnored(guildChannel.Guild.Id, guildChannel.Id) ||
-            guildChannel.Guild.GetTextChannel(logSetting.InviteLinkPostedId.Value) is not { } channel)
+            guildChannel.Guild.GetTextChannel(RouteLog(guildChannel.Guild, logSetting.InviteLinkPostedId.Value,
+                guildChannel)) is not { } channel)
             return;
 
         var gid = guildChannel.Guild.Id;
@@ -3506,7 +3568,8 @@ public class LogCommandService(
         if (IgnoresBot(guild.Id, user) || !GuildLogSettings.TryGetValue(guild.Id, out var logSetting) ||
             logSetting.ThreadMemberChangedId is null or 0 ||
             IsChannelIgnored(guild.Id, user.Thread.Id) ||
-            guild.GetTextChannel(logSetting.ThreadMemberChangedId.Value) is not { } channel)
+            guild.GetTextChannel(RouteLog(guild, logSetting.ThreadMemberChangedId.Value, user.Thread)) is not
+                { } channel)
             return;
 
         var gid = guild.Id;
@@ -3601,7 +3664,11 @@ public class LogCommandService(
         }
 
         if (targetChannel is { } tc)
+        {
             text += strings.MessageChannelField(gid, $"<#{tc}>", tc);
+            channel = guild.GetTextChannel(RouteLog(guild, channelId, guild.GetChannel(tc))) ?? channel;
+        }
+
         if (!string.IsNullOrWhiteSpace(target))
             text += strings.LogTargetField(gid, target);
         if (entry.User is { } by)
@@ -3788,6 +3855,90 @@ public class LogCommandService(
     }
 
     /// <summary>
+    ///     Gets the log channel set for each routed channel or category of a guild.
+    /// </summary>
+    /// <param name="guildId">The guild to get routes for.</param>
+    public IReadOnlyDictionary<ulong, ulong> GetSourceRoutes(ulong guildId)
+    {
+        return sourceRoutesCache.TryGetValue(guildId, out var routes) ? routes : new Dictionary<ulong, ulong>();
+    }
+
+    /// <summary>
+    ///     Sends logs about a channel or category to a chosen log channel.
+    /// </summary>
+    /// <param name="guildId">The guild to update.</param>
+    /// <param name="sourceId">The channel or category the logs are about.</param>
+    /// <param name="logChannelId">The channel the logs go to.</param>
+    public Task SetSourceRoute(ulong guildId, ulong sourceId, ulong logChannelId)
+    {
+        var routes = new Dictionary<ulong, ulong>(GetSourceRoutes(guildId))
+        {
+            [sourceId] = logChannelId
+        };
+        return UpdateSourceRoutesAsync(guildId, routes);
+    }
+
+    /// <summary>
+    ///     Removes the route of a channel or category.
+    /// </summary>
+    /// <param name="guildId">The guild to update.</param>
+    /// <param name="sourceId">The channel or category to stop routing.</param>
+    /// <returns>Whether a route was removed.</returns>
+    public async Task<bool> RemoveSourceRoute(ulong guildId, ulong sourceId)
+    {
+        var routes = new Dictionary<ulong, ulong>(GetSourceRoutes(guildId));
+        if (!routes.Remove(sourceId))
+            return false;
+
+        await UpdateSourceRoutesAsync(guildId, routes).ConfigureAwait(false);
+        return true;
+    }
+
+    /// <summary>
+    ///     Replaces every source route of a guild.
+    /// </summary>
+    /// <param name="guildId">The guild to update.</param>
+    /// <param name="routes">The log channel for each routed channel or category.</param>
+    public async Task UpdateSourceRoutesAsync(ulong guildId, IReadOnlyDictionary<ulong, ulong> routes)
+    {
+        var kept = routes.Where(r => r.Key != 0 && r.Value != 0).ToDictionary(r => r.Key, r => r.Value);
+        try
+        {
+            await using var db = await dbFactory.CreateConnectionAsync();
+            await db.GetTable<LogSourceRoute>().Where(r => r.GuildId == guildId).DeleteAsync().ConfigureAwait(false);
+
+            foreach (var (sourceId, logChannelId) in kept)
+            {
+                await db.InsertAsync(new LogSourceRoute
+                {
+                    GuildId = guildId, SourceId = sourceId, LogChannelId = logChannelId, DateAdded = DateTime.UtcNow
+                }).ConfigureAwait(false);
+            }
+
+            sourceRoutesCache[guildId] = kept;
+        }
+        catch (Exception ex)
+        {
+            logger.LogError(ex, "Error updating log source routes for guild {GuildId}", guildId);
+        }
+    }
+
+    private ulong RouteLog(IGuild guild, ulong typeChannelId, IChannel? source)
+    {
+        if (source is null || !sourceRoutesCache.TryGetValue(guild.Id, out var routes))
+            return typeChannelId;
+
+        var parent = source is SocketThreadChannel thread ? thread.ParentChannel : null;
+        var category = ((parent ?? source) as INestedChannel)?.CategoryId;
+        if (LogSourceRoutes.Resolve(routes, source.Id, parent?.Id, category) is not { } routed)
+            return typeChannelId;
+
+        return guild is SocketGuild socketGuild && socketGuild.GetTextChannel(routed) is null
+            ? typeChannelId
+            : routed;
+    }
+
+    /// <summary>
     ///     Handles the event when an invite is created.
     /// </summary>
     /// <param name="invite">The invite that was created.</param>
@@ -3800,7 +3951,8 @@ public class LogCommandService(
             if (logSetting.InviteCreatedId is null or 0)
                 return;
 
-            var channel = invite.Guild.GetTextChannel(logSetting.InviteCreatedId.Value);
+            var channel = invite.Guild.GetTextChannel(RouteLog(invite.Guild, logSetting.InviteCreatedId.Value,
+                invite.Channel));
             if (channel is null)
                 return;
 
@@ -3843,7 +3995,8 @@ public class LogCommandService(
             if (logSetting.InviteDeletedId is null or 0)
                 return;
 
-            var logChannel = channel.Guild.GetTextChannel(logSetting.InviteDeletedId.Value);
+            var logChannel = channel.Guild.GetTextChannel(RouteLog(channel.Guild, logSetting.InviteDeletedId.Value,
+                channel));
             if (logChannel is null)
                 return;
 
@@ -3884,7 +4037,8 @@ public class LogCommandService(
             if (logSetting.MessagesBulkDeletedId is null or 0)
                 return;
 
-            var logChannel = guildChannel.Guild.GetTextChannel(logSetting.MessagesBulkDeletedId.Value);
+            var logChannel = guildChannel.Guild.GetTextChannel(RouteLog(guildChannel.Guild,
+                logSetting.MessagesBulkDeletedId.Value, guildChannel));
             if (logChannel is null)
                 return;
 
@@ -4041,7 +4195,9 @@ public class LogCommandService(
         if (logSetting.ReactionEventsId is null or 0)
             return;
 
-        var logChannel = client.GetGuild(batch.GuildId)?.GetTextChannel(logSetting.ReactionEventsId.Value);
+        var batchGuild = client.GetGuild(batch.GuildId);
+        var logChannel = batchGuild?.GetTextChannel(RouteLog(batchGuild, logSetting.ReactionEventsId.Value,
+            batchGuild.GetChannel(batch.ChannelId)));
         if (logChannel is null)
             return;
 

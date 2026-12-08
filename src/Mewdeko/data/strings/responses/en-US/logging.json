@@ -52,5 +52,11 @@
   "log_lockdown_ended": "Lockdown Ended",
   "log_lockdown_type_field": "`Type:` {0}\n",
   "log_ignore_bots_on": "Logs now skip bots.",
-  "log_ignore_bots_off": "Logs now include bots."
+  "log_ignore_bots_off": "Logs now include bots.",
+  "log_route_set": "Logs about {0} now go to {1}.",
+  "log_route_removed": "Logs about {0} go to the usual log channels again.",
+  "log_route_none": "{0} has no log route.",
+  "log_route_list": "Log routes",
+  "log_route_line": "<#{0}> → <#{1}>",
+  "log_route_list_empty": "No log routes are set."
 }

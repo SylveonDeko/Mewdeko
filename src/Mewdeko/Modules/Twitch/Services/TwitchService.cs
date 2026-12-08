@@ -898,14 +898,14 @@ public class TwitchService : INService, IReadyExecutor
     }
 
     /// <summary>
-    ///     Sends a plain "gone offline" notice when the guild has opted in via the go-live channel.
+    ///     Sends a plain "gone offline" notice to the go-live channel unless the guild turned it off.
     /// </summary>
     private async Task SendGoOfflineNotificationAsync(TwitchStreamOfflineArgs stream)
     {
         await using var conn = await dbFactory.CreateConnectionAsync();
         var config = await conn.TwitchGuildConfigs.FirstOrDefaultAsync(c => c.GuildId == stream.GuildId);
 
-        if (config?.GoLiveChannelId is not null)
+        if (config is { NotifyOffline: true, GoLiveChannelId: not null })
         {
             var textChannel = client.GetGuild(stream.GuildId)?.GetTextChannel(config.GoLiveChannelId.Value);
             if (textChannel is not null)
