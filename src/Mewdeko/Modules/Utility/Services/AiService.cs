@@ -45,6 +45,7 @@ public class AiService : INService
     }
 
     private const int MaxToolRounds = 6;
+    private const int MaxHistorySize = 5;
 
     private readonly AiClientFactory aiClientFactory;
     private readonly BotConfig botConfig;
@@ -274,24 +275,10 @@ public class AiService : INService
         int convId;
         if (conversation == null)
         {
-            if (!string.IsNullOrWhiteSpace(sysPrompt))
-                conversation = new AiConversation
-                {
-                    GuildId = config.GuildId,
-                    UserId = userMsg.Author.Id,
-                    AiMessages =
-                    [
-                        new AiMessage
-                        {
-                            Role = "system", Content = sysPrompt
-                        }
-                    ]
-                };
-            else
-                conversation = new AiConversation
-                {
-                    GuildId = config.GuildId, UserId = userMsg.Author.Id, AiMessages = []
-                };
+            conversation = new AiConversation
+            {
+                GuildId = config.GuildId, UserId = userMsg.Author.Id, AiMessages = []
+            };
             convId = await db.InsertWithInt32IdentityAsync(conversation);
             conversation.Id = convId;
         }
@@ -300,53 +287,24 @@ public class AiService : INService
             convId = conversation.Id;
         }
 
-        // Create the user message object
         var userMessage = new AiMessage
         {
             ConversationId = convId, Role = "user", Content = userMsg.Content
         };
+        userMessage.Id = await db.InsertWithInt32IdentityAsync(userMessage);
 
-        // Insert to database
-        await db.InsertAsync(userMessage);
+        var history = AiHistory.Recent(conversation.AiMessages.Append(userMessage), MaxHistorySize);
+        var kept = history.Select(m => m.Id).ToHashSet();
+        await db.AiMessages
+            .Where(m => m.ConversationId == convId && !kept.Contains(m.Id))
+            .DeleteAsync();
 
-        // Maintain history size for all providers
-        const int maxHistorySize = 5;
-
-        // Create a list of all messages including the new user message
-        var allMessages = conversation.AiMessages.ToList();
-        allMessages.Add(userMessage);
-
-        // Keep system message plus most recent messages
-        var systemMessage = allMessages.FirstOrDefault(m => m.Role == "system");
-        var nonSystemMessages = allMessages
-            .Where(m => m.Role != "system")
-            .OrderByDescending(m => m.Id)
-            .Take(maxHistorySize)
-            .ToList();
-
-        var messagesToKeep = new HashSet<int>(nonSystemMessages.Select(m => m.Id));
-        if (systemMessage != null)
-            messagesToKeep.Add(systemMessage.Id);
-
-        var toRemove = allMessages
-            .Where(m => !messagesToKeep.Contains(m.Id))
-            .ToList();
-
-        if (toRemove.Any())
-        {
-            logger.LogInformation($"Removing {toRemove.Count} older messages from conversation to manage payload size");
-            await db.AiMessages
-                .Where(m =>
-                    m.ConversationId == conversation.Id &&
-                    !messagesToKeep.Contains(m.Id))
-                .DeleteAsync();
-        }
-
-        // Create the final list of messages to send to the AI client
-        var messagesToSend = allMessages
-            .Where(m => messagesToKeep.Contains(m.Id))
-            .OrderBy(m => m.Id)
-            .ToList();
+        var messagesToSend = history;
+        if (!string.IsNullOrWhiteSpace(sysPrompt))
+            messagesToSend.Insert(0, new AiMessage
+            {
+                ConversationId = convId, Role = "system", Content = sysPrompt
+            });
 
         var (aiClient, streamParser) = aiClientFactory.Create((AiProvider)config.Provider);
         var responseBuilder = new StringBuilder();

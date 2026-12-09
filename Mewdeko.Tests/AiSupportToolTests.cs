@@ -225,6 +225,36 @@ public class AiSupportToolTests
         });
     }
 
+    private static AiMessage Stored(int id, string role, string content = "text")
+    {
+        return new AiMessage
+        {
+            Id = id, Role = role, Content = content
+        };
+    }
+
+    [Test]
+    public void HistoryEndsWithTheNewestMemberMessage()
+    {
+        var history = AiHistory.Recent([
+            Stored(1, "system"), Stored(2, "user"), Stored(3, "assistant"), Stored(9, "user"), Stored(4, "user"),
+            Stored(5, "assistant")
+        ], 5);
+
+        Assert.That(history.Select(m => m.Id), Is.EqualTo(new[] { 2, 3, 4, 5, 9 }));
+    }
+
+    [Test]
+    public void HistoryStartsAtAMemberMessageAndSkipsBlanks()
+    {
+        var history = AiHistory.Recent([
+            Stored(1, "user"), Stored(2, "assistant"), Stored(3, "user"), Stored(4, "assistant", " "),
+            Stored(5, "user"), Stored(6, "assistant"), Stored(7, "user")
+        ], 4);
+
+        Assert.That(history.Select(m => m.Id), Is.EqualTo(new[] { 3, 5, 6, 7 }));
+    }
+
     private static IEnumerable<string?> Names(JsonArray tools)
     {
         return tools.Select(tool => (string?)tool!["name"]);
