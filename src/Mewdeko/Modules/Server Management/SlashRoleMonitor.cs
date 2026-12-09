@@ -7,7 +7,7 @@ using Mewdeko.Modules.Server_Management.Services;
 
 namespace Mewdeko.Modules.Administration;
 
-public partial class SlashRoles
+public partial class SlashRoleManagement
 {
 /// <summary>
 ///     Slash commands for managing role monitoring settings, blacklists, and whitelists.

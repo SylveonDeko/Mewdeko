@@ -398,7 +398,7 @@ public partial class AiSupportToolService : INService
                              parents.Contains(thread.ParentChannel.Id))
             .Select(thread => thread.Id);
 
-        return parents.Concat(threads).Take(MaxSearchedChannels).ToList();
+        return parents.Union(threads).Take(MaxSearchedChannels).ToList();
     }
 
     private static bool CanRead(SocketGuildUser member, SocketGuildChannel channel)

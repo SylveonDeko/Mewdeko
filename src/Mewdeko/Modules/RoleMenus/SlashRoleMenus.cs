@@ -7,12 +7,10 @@ using Mewdeko.Modules.RoleMenus.Services;
 
 namespace Mewdeko.Modules.Administration;
 
-public partial class SlashRoles
-{
 /// <summary>
 ///     Slash commands for role menus, plus the handlers for the dropdowns and buttons on posted menus.
 /// </summary>
-[Group("menu", "Menus that let members pick their own roles")]
+[Group("rolemenu", "Menus that let members pick their own roles")]
 public class SlashRoleMenus : MewdekoSlashModuleBase<RoleMenuService>
 {
     /// <summary>
@@ -1065,5 +1063,4 @@ public class SlashRoleMenus : MewdekoSlashModuleBase<RoleMenuService>
         await ErrorAsync(Service.DescribeError(ctx.Guild.Id, result, menu.Id, draft.ChannelId));
         return null;
     }
-}
 }

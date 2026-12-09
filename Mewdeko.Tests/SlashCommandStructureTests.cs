@@ -12,6 +12,8 @@ public class SlashCommandStructureTests
 {
     private const int MaxTopLevel = 90;
     private const int MaxOptions = 25;
+    private const int MaxCommandSize = 8000;
+    private const string DefaultDescription = "No Description.";
 
     private static readonly Lazy<SlashTree> Tree = new(BuildTree);
 
@@ -86,6 +88,88 @@ public class SlashCommandStructureTests
         failures.AddRange(topLevel);
 
         Assert.That(failures, Is.Empty, string.Join("\n", failures));
+    }
+
+    /// <summary>
+    ///     The names, descriptions and choices of one top level command may total at most 8000 characters.
+    /// </summary>
+    [Test]
+    public void TopLevelCommandsFitTheSizeLimit()
+    {
+        var sizes = TopLevelGroupTypes()
+            .Select(t => (Type: t, t.GetCustomAttribute<GroupAttribute>(false)!.Name, Size: GroupSize(t)))
+            .OrderByDescending(x => x.Size)
+            .ToList();
+
+        foreach (var (_, name, size) in sizes.Take(10))
+            TestContext.Progress.WriteLine($"/{name}: {size} of {MaxCommandSize} characters");
+
+        var failures = sizes.Where(x => x.Size > MaxCommandSize)
+            .Select(x => $"/{x.Name} is {x.Size} characters: {string.Join(", ", Parts(x.Type))}")
+            .ToList();
+        Assert.That(failures, Is.Empty, string.Join("\n", failures));
+    }
+
+    private static IEnumerable<string> Parts(Type type)
+    {
+        return SubGroups(type)
+            .Select(t => (t.GetCustomAttribute<GroupAttribute>(false)!.Name, Size: GroupSize(t)))
+            .OrderByDescending(x => x.Size)
+            .Select(x => $"{x.Name} {x.Size}");
+    }
+
+    private static IEnumerable<Type> SubGroups(Type type)
+    {
+        return NestedModules(type).SelectMany(FirstGroups);
+    }
+
+    private static IEnumerable<Type> TopLevelGroupTypes()
+    {
+        var modules = typeof(Cmd).Assembly.GetTypes()
+            .Where(t => !t.IsAbstract && !t.IsNested && typeof(IInteractionModuleBase).IsAssignableFrom(t));
+
+        return modules.SelectMany(FirstGroups);
+    }
+
+    private static IEnumerable<Type> FirstGroups(Type type)
+    {
+        return type.GetCustomAttribute<GroupAttribute>(false) != null
+            ? [type]
+            : NestedModules(type).SelectMany(FirstGroups);
+    }
+
+    private static int GroupSize(Type type)
+    {
+        var group = type.GetCustomAttribute<GroupAttribute>(false);
+        var own = group is null ? 0 : group.Name.Length + group.Description.Length;
+        var commands = type.GetMethods(BindingFlags.Public | BindingFlags.Instance | BindingFlags.DeclaredOnly)
+            .Where(m => m.GetCustomAttribute<SlashCommandAttribute>() != null)
+            .Sum(CommandSize);
+
+        return own + commands + NestedModules(type).Sum(GroupSize);
+    }
+
+    private static int CommandSize(MethodInfo method)
+    {
+        var command = method.GetCustomAttribute<SlashCommandAttribute>()!;
+        return command.Name.Length + command.Description.Length + method.GetParameters().Sum(ParameterSize);
+    }
+
+    private static int ParameterSize(ParameterInfo parameter)
+    {
+        var summary = parameter.GetCustomAttribute<SummaryAttribute>();
+        var size = (summary?.Name ?? parameter.Name ?? "").Length + (summary?.Description ?? DefaultDescription).Length;
+
+        var choices = parameter.GetCustomAttributes<ChoiceAttribute>().ToList();
+        if (choices.Count > 0)
+            return size + choices.Sum(c => c.Name.Length + ((c.Value as string)?.Length ?? 0));
+
+        var type = Nullable.GetUnderlyingType(parameter.ParameterType) ?? parameter.ParameterType;
+        if (!type.IsEnum || parameter.GetCustomAttribute<AutocompleteAttribute>() != null)
+            return size;
+
+        var names = Enum.GetNames(type);
+        return names.Length > MaxOptions ? size : size + names.Sum(n => n.Length * 2);
     }
 
     private static void CollectDuplicates(SlashGroup group, string path, List<string> failures)

@@ -5,7 +5,7 @@ using Mewdeko.Modules.RoleRequests.Services;
 
 namespace Mewdeko.Modules.Administration;
 
-public partial class SlashRoles
+public partial class SlashRoleManagement
 {
     /// <summary>
     ///     What to do with a role's extra keywords.

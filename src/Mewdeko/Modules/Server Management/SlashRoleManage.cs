@@ -13,7 +13,11 @@ using Swan;
 
 namespace Mewdeko.Modules.Administration;
 
-public partial class SlashRoles
+/// <summary>
+///     Slash commands for managing, monitoring and offering roles.
+/// </summary>
+[Group("rolemanage", "Manage, monitor and offer roles")]
+public partial class SlashRoleManagement : MewdekoSlashModuleBase<RoleCommandsService>
 {
 /// <summary>
 ///     Slash commands for managing roles within a guild, including creation, deletion, synchronization, and mass user
@@ -26,7 +30,7 @@ public partial class SlashRoles
 public class SlashRoleManage(BotConfigService config, MuteService muteService, IHttpClientFactory httpFactory)
     : MewdekoSlashModuleBase<RoleCommandsService>
 {
-    private const string JobsCommand = "`/roles manage jobs`";
+    private const string JobsCommand = "`/rolemanage manage jobs`";
 
     private async Task<bool> CanManageRole(IRole role)
     {

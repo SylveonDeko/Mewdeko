@@ -218,6 +218,14 @@ public partial class SlashChatTriggers
         }
     }
 
+}
+
+/// <summary>
+///     Slash commands that limit who can fire a chat trigger and how often.
+/// </summary>
+[Group("triggerlimits", "Limit who can fire a trigger and how often")]
+public partial class SlashTriggerLimits : MewdekoSlashModuleBase<ChatTriggersService>
+{
     /// <summary>
     ///     Commands that limit where and by whom a chat trigger can be fired, and where it responds.
     /// </summary>
@@ -403,6 +411,10 @@ public partial class SlashChatTriggers
         }
     }
 
+}
+
+public partial class SlashChatTriggers
+{
     /// <summary>
     ///     Commands that make a chat trigger ask a question before it responds.
     /// </summary>
@@ -466,6 +478,10 @@ public partial class SlashChatTriggers
         }
     }
 
+}
+
+public partial class SlashTriggerLimits
+{
     /// <summary>
     ///     Commands that limit when and how often a chat trigger fires.
     /// </summary>
@@ -769,6 +785,10 @@ public partial class SlashChatTriggers
         }
     }
 
+}
+
+public partial class SlashChatTriggers
+{
     /// <summary>
     ///     Commands that control how a chat trigger responds.
     /// </summary>

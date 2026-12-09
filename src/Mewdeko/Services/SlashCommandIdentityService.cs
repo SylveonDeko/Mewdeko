@@ -66,12 +66,12 @@ public class SlashCommandIdentityService : INService
 
     private static readonly Dictionary<(string, string), string[]> MovedGroups = new()
     {
-        [("roles", "menu")] = ["rolemenu"],
-        [("roles", "monitor")] = ["rolemonitor"],
+        [("rolemanage", "monitor")] = ["rolemonitor"],
+        [("rolemanage", "requests")] = ["roles", "requests"],
         [("roles", "states")] = ["rolestates"],
         [("roles", "status")] = ["statusroles"],
         [("roles", "stat")] = ["statrole"],
-        [("roles", "manage")] = ["rolemanage"],
+        [("rolemanage", "manage")] = ["rolemanage"],
         [("greet", "multi")] = ["multigreets"],
         [("greet", "role")] = ["rolegreets"],
         [("greet", "card")] = ["welcomecard"],
@@ -81,11 +81,11 @@ public class SlashCommandIdentityService : INService
         [("triggers", "transfer")] = ["triggers"],
         [("triggers", "prefix")] = ["triggers"],
         [("triggers", "view")] = ["triggers"],
-        [("triggers", "access")] = ["trigger-settings", "access"],
+        [("triggerlimits", "access")] = ["trigger-settings", "access"],
         [("triggers", "categories")] = ["trigger-settings", "categories"],
         [("triggers", "counters")] = ["trigger-settings", "counters"],
         [("triggers", "events")] = ["trigger-settings", "events"],
-        [("triggers", "limits")] = ["trigger-settings", "limits"],
+        [("triggerlimits", "limits")] = ["trigger-settings", "limits"],
         [("triggers", "prompt")] = ["trigger-settings", "prompt"],
         [("triggers", "response")] = ["trigger-settings", "response"],
         [("triggers", "rewards")] = ["trigger-settings", "rewards"]
