@@ -14,5 +14,20 @@
   "leave_feedback_reason_testing": "何かのテストをしていただけです",
   "leave_feedback_thanks": "ありがとうございます。記録しました: **{0}**。他にも何か追加したい場合は、下のボタンを使ってください。",
   "leave_feedback_submitted": "ありがとうございます。フィードバックは届けられました！",
-  "leave_feedback_dismissed": "了解です。今後はお尋ねしません。"
+  "leave_feedback_dismissed": "了解です。今後はお尋ねしません。",
+  "leave_feedback_area_desc": "何を設定しようとしていましたか？",
+  "leave_feedback_area_placeholder": "いちばん近いものを選んでください",
+  "leave_feedback_area_thanks": "ありがとうございます。記録しました: **{0}**（**{1}** の設定中）。他にも何か追加したい場合は、下のボタンを使ってください。",
+  "leave_feedback_area_welcome": "ウェルカムメッセージと退出メッセージ",
+  "leave_feedback_area_moderation": "モデレーションとオートモッド",
+  "leave_feedback_area_logging": "ログ",
+  "leave_feedback_area_tickets": "チケット",
+  "leave_feedback_area_roles": "ロールとロールメニュー",
+  "leave_feedback_area_xp": "XPとレベル",
+  "leave_feedback_area_music": "音楽",
+  "leave_feedback_area_triggers": "チャットトリガー",
+  "leave_feedback_area_dashboard": "ダッシュボード",
+  "leave_feedback_area_commands": "適切なコマンドの見つけ方",
+  "leave_feedback_area_permissions": "権限",
+  "leave_feedback_area_other": "その他"
 }

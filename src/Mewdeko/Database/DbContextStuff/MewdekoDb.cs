@@ -2869,4 +2869,14 @@ public class MewdekoDb : DataConnection
     ///     Gets the global list appeals table.
     /// </summary>
     public ITable<GlobalListAppeal> GlobalListAppeals => this.GetTable<GlobalListAppeal>();
+
+    /// <summary>
+    ///     Gets the role request settings table.
+    /// </summary>
+    public ITable<RoleRequestSetting> RoleRequestSettings => this.GetTable<RoleRequestSetting>();
+
+    /// <summary>
+    ///     Gets the role request keywords table.
+    /// </summary>
+    public ITable<RoleRequestKeyword> RoleRequestKeywords => this.GetTable<RoleRequestKeyword>();
 }

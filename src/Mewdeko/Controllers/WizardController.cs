@@ -1,3 +1,4 @@
+using System.Reflection;
 using DataModel;
 using LinqToDB;
 using LinqToDB.Async;
@@ -5,6 +6,7 @@ using LinqToDB.Data;
 using Mewdeko.Controllers.Common.AuditLog;
 using Mewdeko.Controllers.Common.DashboardAccess;
 using Mewdeko.Controllers.Common.Wizard;
+using Mewdeko.Database.DbContextStuff;
 using Mewdeko.Modules.Permissions.Services;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
@@ -291,6 +293,63 @@ public class WizardController : Controller
     }
 
     /// <summary>
+    ///     Gets the getting started checklist for a guild that has not completed the wizard
+    /// </summary>
+    /// <param name="guildId">Discord guild ID</param>
+    /// <returns>Whether to show the checklist and which items are configured</returns>
+    [HttpGet("checklist/{guildId:long}")]
+    [SkipAudit]
+    public async Task<ActionResult<WizardChecklistResponse>> GetChecklist(ulong guildId)
+    {
+        try
+        {
+            var config = await guildSettings.GetGuildConfig(guildId);
+            if (config is null || config.WizardCompleted || config.WizardChecklistDismissed)
+                return Ok(new WizardChecklistResponse
+                {
+                    GuildId = guildId
+                });
+
+            var items = await BuildChecklistItems(guildId, config);
+
+            return Ok(new WizardChecklistResponse
+            {
+                GuildId = guildId, Visible = items.Any(x => !x.Done), Items = items
+            });
+        }
+        catch (Exception ex)
+        {
+            logger.LogError(ex, "Error getting the checklist for guild {GuildId}", guildId);
+            return StatusCode(500, "Error getting checklist");
+        }
+    }
+
+    /// <summary>
+    ///     Closes the getting started checklist for a guild
+    /// </summary>
+    /// <param name="guildId">Discord guild ID</param>
+    /// <returns>Success status</returns>
+    [HttpPost("checklist/{guildId:long}/dismiss")]
+    public async Task<ActionResult> DismissChecklist(ulong guildId)
+    {
+        try
+        {
+            await using var db = await dbFactory.CreateConnectionAsync();
+            await db.GetTable<GuildConfig>()
+                .Where(g => g.GuildId == guildId)
+                .Set(g => g.WizardChecklistDismissed, true)
+                .UpdateAsync();
+            guildSettings.ClearCacheForGuild(guildId);
+            return Ok();
+        }
+        catch (Exception ex)
+        {
+            logger.LogError(ex, "Error dismissing the checklist for guild {GuildId}", guildId);
+            return StatusCode(500, "Error dismissing checklist");
+        }
+    }
+
+    /// <summary>
     ///     Checks bot permissions in a guild
     /// </summary>
     /// <param name="guildId">Discord guild ID</param>
@@ -571,6 +630,75 @@ public class WizardController : Controller
                 ErrorMessage = "Failed to configure moderation features"
             });
         }
+    }
+
+    private static readonly PropertyInfo[] LogChannelProperties = typeof(LoggingV2)
+        .GetProperties()
+        .Where(x => x.PropertyType == typeof(ulong?))
+        .ToArray();
+
+    private async Task<WizardChecklistItem[]> BuildChecklistItems(ulong guildId, GuildConfig config)
+    {
+        await using var db = await dbFactory.CreateConnectionAsync();
+
+        return
+        [
+            new WizardChecklistItem
+            {
+                Id = WizardChecklistIds.Welcome,
+                Done = config.SendDmGreetMessage
+                       || await db.MultiGreets.AnyAsync(x => x.GuildId == guildId && !x.Disabled)
+            },
+            new WizardChecklistItem
+            {
+                Id = WizardChecklistIds.Logging, Done = await HasLogChannel(db, guildId, config)
+            },
+            new WizardChecklistItem
+            {
+                Id = WizardChecklistIds.Roles,
+                Done = await db.RoleMenus.AnyAsync(x => x.GuildId == guildId && x.Enabled && x.MessageId != null)
+                       || await db.SelfAssignableRoles.AnyAsync(x => x.GuildId == guildId)
+            },
+            new WizardChecklistItem
+            {
+                Id = WizardChecklistIds.Automod, Done = await HasAutomod(db, guildId, config)
+            },
+            new WizardChecklistItem
+            {
+                Id = WizardChecklistIds.XpNotifications,
+                Done = await db.GuildXpSettings.AnyAsync(x => x.GuildId == guildId && x.LevelUpChannel != 0)
+                       || await db.XpLevelUpMessages.AnyAsync(x => x.GuildId == guildId && x.IsEnabled)
+            },
+            new WizardChecklistItem
+            {
+                Id = WizardChecklistIds.Wizard, Done = config.WizardCompleted
+            }
+        ];
+    }
+
+    private static async Task<bool> HasLogChannel(MewdekoDb db, ulong guildId, GuildConfig config)
+    {
+        if (config.WarnlogChannelId != 0 || config.MiniWarnlogChannelId != 0)
+            return true;
+
+        var row = await db.LoggingV2.Where(x => x.GuildId == guildId).FirstOrDefaultAsync();
+        return row is not null && LogChannelProperties.Any(x => x.GetValue(row) is ulong id && id != 0);
+    }
+
+    private static async Task<bool> HasAutomod(MewdekoDb db, ulong guildId, GuildConfig config)
+    {
+        if (config.FilterInvites || config.FilterLinks || config.FilterWords)
+            return true;
+
+        return await db.AutomodRuleSettings.AnyAsync(x => x.GuildId == guildId && x.Enabled)
+               || await db.AntiSpamSettings.AnyAsync(x => x.GuildId == guildId)
+               || await db.AntiRaidSettings.AnyAsync(x => x.GuildId == guildId)
+               || await db.AntiMassMentionSettings.AnyAsync(x => x.GuildId == guildId)
+               || await db.AntiMassPostSettings.AnyAsync(x => x.GuildId == guildId)
+               || await db.AntiExternalAppSettings.AnyAsync(x => x.GuildId == guildId)
+               || await db.AntiImageHashSettings.AnyAsync(x => x.GuildId == guildId)
+               || await db.AntiPostChannelSettings.AnyAsync(x => x.GuildId == guildId)
+               || await db.AntiAltSettings.AnyAsync(x => x.GuildId == guildId);
     }
 
     // Helper methods

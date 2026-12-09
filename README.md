@@ -13,7 +13,7 @@ A feature-rich, customizable Discord bot built with .NET and Discord.Net.
 
 Mewdeko is an open-source Discord bot designed to provide server management, moderation, entertainment, and community engagement tools. It offers extensive customization options, allowing server administrators to tailor the bot's behavior to their specific needs.
 
-The bot is built on .NET 10 and uses PostgreSQL for data persistence, Redis for caching, and Lavalink for music playback.
+The bot is built on .NET 11 and uses PostgreSQL for data persistence, Redis for caching, and Lavalink for music playback.
 
 ## Features
 
@@ -82,7 +82,7 @@ The easiest way to use Mewdeko is to invite the hosted instance to your server:
 For those who want to run their own instance:
 
 #### Requirements
-- .NET 10 SDK
+- .NET 11 SDK
 - PostgreSQL database
 - Redis server
 - Lavalink server (for music features)

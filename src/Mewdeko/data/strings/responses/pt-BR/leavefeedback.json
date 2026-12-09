@@ -14,5 +14,20 @@
   "leave_feedback_reason_testing": "Só estou testando algo",
   "leave_feedback_thanks": "Obrigado, anotado: **{0}**. Se quiser acrescentar mais alguma coisa, use o botão abaixo.",
   "leave_feedback_submitted": "Obrigado, seu feedback foi encaminhado!",
-  "leave_feedback_dismissed": "Sem problemas, você não será perguntado novamente."
+  "leave_feedback_dismissed": "Sem problemas, você não será perguntado novamente.",
+  "leave_feedback_area_desc": "O que você estava tentando configurar?",
+  "leave_feedback_area_placeholder": "Escolha a opção mais próxima",
+  "leave_feedback_area_thanks": "Obrigado, anotado: **{0}** ao configurar **{1}**. Se quiser acrescentar mais alguma coisa, use o botão abaixo.",
+  "leave_feedback_area_welcome": "Mensagens de boas-vindas e despedida",
+  "leave_feedback_area_moderation": "Moderação e automod",
+  "leave_feedback_area_logging": "Logs",
+  "leave_feedback_area_tickets": "Tickets",
+  "leave_feedback_area_roles": "Cargos e menus de cargos",
+  "leave_feedback_area_xp": "XP e níveis",
+  "leave_feedback_area_music": "Música",
+  "leave_feedback_area_triggers": "Gatilhos de chat",
+  "leave_feedback_area_dashboard": "O painel",
+  "leave_feedback_area_commands": "Encontrar os comandos certos",
+  "leave_feedback_area_permissions": "Permissões",
+  "leave_feedback_area_other": "Outra coisa"
 }

@@ -6,13 +6,15 @@ using Mewdeko.Common.Cards;
 using Mewdeko.Modules.MultiGreets.Common;
 using Mewdeko.Modules.MultiGreets.Services;
 
-namespace Mewdeko.Modules.MultiGreets;
+namespace Mewdeko.Modules.Administration;
 
+public partial class SlashGreet
+{
 /// <summary>
 ///     Slash commands for the image card attached to greet and bye messages.
 /// </summary>
 /// <param name="presets">The shared background presets.</param>
-[Group("welcomecard", "Set up the image card attached to greet and bye messages")]
+[Group("card", "Set up the image card attached to greet and bye messages")]
 public class SlashWelcomeCards(CardPresetService presets) : MewdekoSlashModuleBase<WelcomeCardService>
 {
     /// <summary>
@@ -153,7 +155,7 @@ public class SlashWelcomeCards(CardPresetService presets) : MewdekoSlashModuleBa
     public async Task Presets([Summary("category", "A category id")] string? category = null)
     {
         var guildId = ctx.Guild.Id;
-        var embed = CardPresetEmbeds.Build(Strings, guildId, await presets.GetCatalogAsync(), category, "/welcomecard presets");
+        var embed = CardPresetEmbeds.Build(Strings, guildId, await presets.GetCatalogAsync(), category, "/greet card presets");
         if (embed is null)
         {
             await ctx.Interaction.RespondAsync(Strings.CardpresetsUnknownCategory(guildId), ephemeral: true);
@@ -281,4 +283,5 @@ public class SlashWelcomeCards(CardPresetService presets) : MewdekoSlashModuleBa
         else
             await ctx.Interaction.SendEphemeralErrorAsync(message, Config);
     }
+}
 }

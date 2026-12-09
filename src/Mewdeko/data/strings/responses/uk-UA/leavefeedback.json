@@ -14,5 +14,20 @@
   "leave_feedback_reason_testing": "Просто щось тестую",
   "leave_feedback_thanks": "Дякую, враховано: **{0}**. Якщо хочеш додати щось ще, скористайся кнопкою нижче.",
   "leave_feedback_submitted": "Дякуємо, твій відгук передано!",
-  "leave_feedback_dismissed": "Нема проблем, більше питати не будемо."
+  "leave_feedback_dismissed": "Нема проблем, більше питати не будемо.",
+  "leave_feedback_area_desc": "Що ти намагався налаштувати?",
+  "leave_feedback_area_placeholder": "Обери найближчий варіант",
+  "leave_feedback_area_thanks": "Дякую, враховано: **{0}** під час налаштування: **{1}**. Якщо хочеш додати щось ще, скористайся кнопкою нижче.",
+  "leave_feedback_area_welcome": "Вітальні та прощальні повідомлення",
+  "leave_feedback_area_moderation": "Модерація та автомод",
+  "leave_feedback_area_logging": "Журнали",
+  "leave_feedback_area_tickets": "Тікети",
+  "leave_feedback_area_roles": "Ролі та меню ролей",
+  "leave_feedback_area_xp": "XP і рівні",
+  "leave_feedback_area_music": "Музика",
+  "leave_feedback_area_triggers": "Тригери чату",
+  "leave_feedback_area_dashboard": "Панель керування",
+  "leave_feedback_area_commands": "Пошук потрібних команд",
+  "leave_feedback_area_permissions": "Дозволи",
+  "leave_feedback_area_other": "Щось інше"
 }

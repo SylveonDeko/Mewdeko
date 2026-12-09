@@ -18,13 +18,13 @@ If you prefer to install manually or the script does not support your distributi
 
 #### Required Software
 
-1. **.NET 10 SDK**
+1. **.NET 11 SDK**
 
    **Debian/Ubuntu:**
    ```bash
    wget https://dot.net/v1/dotnet-install.sh -O dotnet-install.sh
    chmod +x dotnet-install.sh
-   ./dotnet-install.sh --channel 10.0
+   ./dotnet-install.sh --channel 11.0
    ```
 
    Add to your PATH in `~/.bashrc` or `~/.zshrc`:
@@ -35,7 +35,7 @@ If you prefer to install manually or the script does not support your distributi
 
    **Fedora:**
    ```bash
-   sudo dnf install dotnet-sdk-10.0
+   sudo dnf install dotnet-sdk-11.0
    ```
 
    **Arch Linux:**
@@ -162,7 +162,7 @@ If you prefer to install manually or the script does not support your distributi
 
 3. Navigate to the output directory:
    ```bash
-   cd src/Mewdeko/bin/Release/net10.0/
+   cd src/Mewdeko/bin/Release/net11.0/
    ```
 
 ### Database Setup
@@ -259,7 +259,7 @@ dotnet run --project src/Mewdeko/Mewdeko.csproj -c Release
    [Service]
    Type=simple
    User=your_username
-   WorkingDirectory=/home/your_username/Mewdeko/src/Mewdeko/bin/Release/net10.0
+   WorkingDirectory=/home/your_username/Mewdeko/src/Mewdeko/bin/Release/net11.0
    ExecStart=/usr/bin/dotnet Mewdeko.dll
    Restart=always
    RestartSec=10

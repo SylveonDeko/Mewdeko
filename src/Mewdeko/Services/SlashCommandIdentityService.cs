@@ -64,6 +64,33 @@ public class SlashCommandIdentityService : INService
         [("counting", "moderation")] = "CountingModeration", [("owneronly", "instance")] = "InstanceManagement"
     };
 
+    private static readonly Dictionary<(string, string), string[]> MovedGroups = new()
+    {
+        [("roles", "menu")] = ["rolemenu"],
+        [("roles", "monitor")] = ["rolemonitor"],
+        [("roles", "states")] = ["rolestates"],
+        [("roles", "status")] = ["statusroles"],
+        [("roles", "stat")] = ["statrole"],
+        [("roles", "manage")] = ["rolemanage"],
+        [("greet", "multi")] = ["multigreets"],
+        [("greet", "role")] = ["rolegreets"],
+        [("greet", "card")] = ["welcomecard"],
+        [("counting", "customize")] = ["counting-config"],
+        [("music", "fx")] = ["musicfx"],
+        [("music", "settings")] = ["music"],
+        [("triggers", "transfer")] = ["triggers"],
+        [("triggers", "prefix")] = ["triggers"],
+        [("triggers", "view")] = ["triggers"],
+        [("triggers", "access")] = ["trigger-settings", "access"],
+        [("triggers", "categories")] = ["trigger-settings", "categories"],
+        [("triggers", "counters")] = ["trigger-settings", "counters"],
+        [("triggers", "events")] = ["trigger-settings", "events"],
+        [("triggers", "limits")] = ["trigger-settings", "limits"],
+        [("triggers", "prompt")] = ["trigger-settings", "prompt"],
+        [("triggers", "response")] = ["trigger-settings", "response"],
+        [("triggers", "rewards")] = ["trigger-settings", "rewards"]
+    };
+
     private readonly Lazy<Dictionary<string, CommandInfo>> byAlias;
     private readonly Lazy<Dictionary<string, CommandInfo>> byMethod;
 
@@ -212,6 +239,13 @@ public class SlashCommandIdentityService : INService
             if (!string.IsNullOrWhiteSpace(current.SlashGroupName))
                 groups.Insert(0, current.SlashGroupName);
             current = current.Parent;
+        }
+
+        if (groups.Count > 1 && MovedGroups.TryGetValue((groups[0].ToLowerInvariant(), groups[1].ToLowerInvariant()),
+                out var previous))
+        {
+            groups.RemoveRange(0, 2);
+            groups.InsertRange(0, previous);
         }
 
         if (groups.Count == 0)

@@ -31,6 +31,21 @@ public class GuildLeaveFeedbackService : INService, IReadyExecutor
         "not_needed", "confusing", "missing_features", "unreliable", "other_bot", "temporary", "testing"
     ];
 
+    /// <summary>
+    ///     The reason key that is followed up with a question about what the owner was trying to set up.
+    /// </summary>
+    public const string ConfusingReasonKey = "confusing";
+
+    /// <summary>
+    ///     The area keys offered after the confusing reason, in display order. The value is used as the
+    ///     select menu option value, the stored area, and the suffix of the localization key.
+    /// </summary>
+    public static readonly IReadOnlyList<string> AreaKeys =
+    [
+        "welcome", "moderation", "logging", "tickets", "roles", "xp", "music", "triggers", "dashboard", "commands",
+        "permissions", "other"
+    ];
+
     private readonly BotConfigService bss;
     private readonly DiscordShardedClient client;
     private readonly BotCredentials creds;
@@ -221,6 +236,52 @@ public class GuildLeaveFeedbackService : INService, IReadyExecutor
     }
 
     /// <summary>
+    ///     Gets the localized label for an area key.
+    /// </summary>
+    /// <param name="key">One of <see cref="AreaKeys" />.</param>
+    /// <param name="guildId">The guild the feedback is about, used for locale resolution.</param>
+    /// <returns>The human readable label for the area.</returns>
+    public string GetAreaLabel(string key, ulong? guildId)
+    {
+        return key switch
+        {
+            "welcome" => strings.LeaveFeedbackAreaWelcome(guildId),
+            "moderation" => strings.LeaveFeedbackAreaModeration(guildId),
+            "logging" => strings.LeaveFeedbackAreaLogging(guildId),
+            "tickets" => strings.LeaveFeedbackAreaTickets(guildId),
+            "roles" => strings.LeaveFeedbackAreaRoles(guildId),
+            "xp" => strings.LeaveFeedbackAreaXp(guildId),
+            "music" => strings.LeaveFeedbackAreaMusic(guildId),
+            "triggers" => strings.LeaveFeedbackAreaTriggers(guildId),
+            "dashboard" => strings.LeaveFeedbackAreaDashboard(guildId),
+            "commands" => strings.LeaveFeedbackAreaCommands(guildId),
+            "permissions" => strings.LeaveFeedbackAreaPermissions(guildId),
+            "other" => strings.LeaveFeedbackAreaOther(guildId),
+            _ => key
+        };
+    }
+
+    /// <summary>
+    ///     Builds the select menu that asks what the owner was trying to set up.
+    /// </summary>
+    /// <param name="id">The feedback record id.</param>
+    /// <param name="guildId">The guild the feedback is about, used for locale resolution.</param>
+    /// <returns>The select menu with one option per area.</returns>
+    public SelectMenuBuilder BuildAreaMenu(int id, ulong guildId)
+    {
+        var menu = new SelectMenuBuilder()
+            .WithCustomId($"leavefb:area:{id}")
+            .WithPlaceholder(strings.LeaveFeedbackAreaPlaceholder(guildId))
+            .WithMinValues(1)
+            .WithMaxValues(1);
+
+        foreach (var key in AreaKeys)
+            menu.AddOption(GetAreaLabel(key, guildId), key);
+
+        return menu;
+    }
+
+    /// <summary>
     ///     Updates the bot wide leave feedback settings and persists them to bot.yml.
     /// </summary>
     /// <param name="enabled">Whether owners get asked why the bot was removed.</param>
@@ -268,9 +329,10 @@ public class GuildLeaveFeedbackService : INService, IReadyExecutor
     /// <param name="search">Optional case insensitive search across guild name and comment.</param>
     /// <param name="page">The 1-based page number.</param>
     /// <param name="pageSize">The page size.</param>
+    /// <param name="area">Optional area key filter.</param>
     /// <returns>The records on the page and the total number matching the filters.</returns>
     public async Task<(List<GuildLeaveFeedback> Items, int Total)> GetPageAsync(string? reason, string? status,
-        string? search, int page, int pageSize)
+        string? search, int page, int pageSize, string? area = null)
     {
         await using var db = await dbFactory.CreateConnectionAsync().ConfigureAwait(false);
 
@@ -278,6 +340,9 @@ public class GuildLeaveFeedbackService : INService, IReadyExecutor
 
         if (!string.IsNullOrWhiteSpace(reason))
             query = query.Where(x => x.Reason == reason);
+
+        if (!string.IsNullOrWhiteSpace(area))
+            query = query.Where(x => x.ConfusingArea == area);
 
         query = status?.ToLowerInvariant() switch
         {
@@ -314,16 +379,16 @@ public class GuildLeaveFeedbackService : INService, IReadyExecutor
     /// <summary>
     ///     Gets aggregate counts across all collected feedback.
     /// </summary>
-    /// <returns>Totals by status and a count per reason key.</returns>
+    /// <returns>Totals by status and a count per reason key and per area key.</returns>
     public async Task<(int Total, int Answered, int Dismissed, int Pending, int WithComment,
-        Dictionary<string, int> ByReason)> GetStatsAsync()
+        Dictionary<string, int> ByReason, Dictionary<string, int> ByArea)> GetStatsAsync()
     {
         await using var db = await dbFactory.CreateConnectionAsync().ConfigureAwait(false);
 
         var all = await db.GuildLeaveFeedbacks
             .Select(x => new
             {
-                x.Reason, x.Comment, x.Dismissed, x.AnsweredAt
+                x.Reason, x.ConfusingArea, x.Comment, x.Dismissed, x.AnsweredAt
             })
             .ToListAsync().ConfigureAwait(false);
 
@@ -332,12 +397,18 @@ public class GuildLeaveFeedbackService : INService, IReadyExecutor
             .GroupBy(x => x.Reason!)
             .ToDictionary(x => x.Key, x => x.Count());
 
+        var byArea = all
+            .Where(x => x.ConfusingArea != null)
+            .GroupBy(x => x.ConfusingArea!)
+            .ToDictionary(x => x.Key, x => x.Count());
+
         return (all.Count,
             all.Count(x => x.AnsweredAt != null && !x.Dismissed),
             all.Count(x => x.Dismissed),
             all.Count(x => x.AnsweredAt == null),
             all.Count(x => !string.IsNullOrWhiteSpace(x.Comment)),
-            byReason);
+            byReason,
+            byArea);
     }
 
     /// <summary>
@@ -375,6 +446,19 @@ public class GuildLeaveFeedbackService : INService, IReadyExecutor
         await db.GuildLeaveFeedbacks.Where(x => x.Id == id)
             .Set(x => x.Reason, reason)
             .Set(x => x.AnsweredAt, DateTime.UtcNow)
+            .UpdateAsync().ConfigureAwait(false);
+    }
+
+    /// <summary>
+    ///     Stores the area the owner said they were trying to set up.
+    /// </summary>
+    /// <param name="id">The feedback record id.</param>
+    /// <param name="area">The selected area key.</param>
+    public async Task SetConfusingArea(int id, string area)
+    {
+        await using var db = await dbFactory.CreateConnectionAsync().ConfigureAwait(false);
+        await db.GuildLeaveFeedbacks.Where(x => x.Id == id)
+            .Set(x => x.ConfusingArea, area)
             .UpdateAsync().ConfigureAwait(false);
     }
 
@@ -434,6 +518,9 @@ public class GuildLeaveFeedbackService : INService, IReadyExecutor
                 .AddField("Owner", $"{responder} `{record.OwnerId}`", true)
                 .AddField("Reason",
                     record.Reason is null ? "Not selected" : GetReasonLabel(record.Reason, record.GuildId));
+
+            if (record.ConfusingArea is not null)
+                eb.AddField("Area", GetAreaLabel(record.ConfusingArea, record.GuildId));
 
             if (record.JoinedAt.HasValue)
                 eb.AddField("Was In Server Since", TimestampTag.FromDateTime(DateTime.SpecifyKind(record.JoinedAt.Value, DateTimeKind.Utc)), true);

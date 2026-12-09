@@ -1,7 +1,7 @@
 ﻿<Project Sdk="Microsoft.NET.Sdk.Web">
 
   <PropertyGroup>
-    <TargetFramework>net10.0</TargetFramework>
+    <TargetFramework>net11.0</TargetFramework>
     <LangVersion>default</LangVersion>
     <RunWorkingDirectory>$(MSBuildProjectDirectory)</RunWorkingDirectory>
     <OutputType>exe</OutputType>
@@ -48,7 +48,7 @@
     <PackageReference Include="LibGit2Sharp" Version="0.31.0"/>
     <PackageReference Include="linq2db" Version="6.3.0"/>
     <PackageReference Include="MathNet.Symbolics" Version="0.25.0"/>
-    <PackageReference Include="Microsoft.AspNetCore.Authentication.JwtBearer" Version="10.0.9"/>
+    <PackageReference Include="Microsoft.AspNetCore.Authentication.JwtBearer" Version="11.0.0"/>
     <PackageReference Include="Microsoft.IO.RecyclableMemoryStream" Version="3.0.1"/>
     <PackageReference Include="Microsoft.Net.Compilers.Toolset" Version="5.6.0">
       <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
@@ -65,7 +65,7 @@
     <PackageReference Include="Sentry.AspNetCore" Version="6.6.0"/>
     <PackageReference Include="Sentry.Serilog" Version="6.6.0"/>
     <PackageReference Include="Serilog.AspNetCore" Version="10.0.0"/>
-    <PackageReference Include="System.ServiceProcess.ServiceController" Version="10.0.9"/>
+    <PackageReference Include="System.ServiceProcess.ServiceController" Version="11.0.0"/>
     <PackageReference Include="ZiggyCreatures.FusionCache" Version="2.6.0"/>
   </ItemGroup>
 
@@ -123,7 +123,7 @@
     <PackageReference Include="SpotifyAPI.Web.Auth" Version="7.4.2"/>
     <PackageReference Include="StackExchange.Redis" Version="3.0.11"/>
     <PackageReference Include="Swashbuckle.AspNetCore" Version="10.2.3"/>
-    <PackageReference Include="System.Drawing.Common" Version="10.0.9"/>
+    <PackageReference Include="System.Drawing.Common" Version="11.0.0"/>
     <PackageReference Include="TwitchLib.Api" Version="3.10.2"/>
     <PackageReference Include="VirusTotalNet" Version="2.2.0"/>
     <PackageReference Include="YamlDotNet" Version="18.1.0"/>

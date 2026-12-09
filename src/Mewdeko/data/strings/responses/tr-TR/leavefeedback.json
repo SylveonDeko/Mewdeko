@@ -14,5 +14,20 @@
   "leave_feedback_reason_testing": "Sadece bir şeyi deniyordum",
   "leave_feedback_thanks": "Teşekkürler, not ettim: **{0}**. Eklemek istediğin başka bir şey varsa aşağıdaki düğmeyi kullan.",
   "leave_feedback_submitted": "Teşekkürler, geri bildirimin iletildi!",
-  "leave_feedback_dismissed": "Sorun değil, bir daha sorulmayacaksın."
+  "leave_feedback_dismissed": "Sorun değil, bir daha sorulmayacaksın.",
+  "leave_feedback_area_desc": "Neyi kurmaya çalışıyordun?",
+  "leave_feedback_area_placeholder": "En yakın seçeneği seç",
+  "leave_feedback_area_thanks": "Teşekkürler, not ettim: **{0}**, kurulan şey: **{1}**. Eklemek istediğin başka bir şey varsa aşağıdaki düğmeyi kullan.",
+  "leave_feedback_area_welcome": "Karşılama ve ayrılma mesajları",
+  "leave_feedback_area_moderation": "Moderasyon ve otomod",
+  "leave_feedback_area_logging": "Kayıtlar",
+  "leave_feedback_area_tickets": "Biletler",
+  "leave_feedback_area_roles": "Roller ve rol menüleri",
+  "leave_feedback_area_xp": "XP ve seviyeler",
+  "leave_feedback_area_music": "Müzik",
+  "leave_feedback_area_triggers": "Sohbet tetikleyicileri",
+  "leave_feedback_area_dashboard": "Panel",
+  "leave_feedback_area_commands": "Doğru komutları bulma",
+  "leave_feedback_area_permissions": "İzinler",
+  "leave_feedback_area_other": "Başka bir şey"
 }

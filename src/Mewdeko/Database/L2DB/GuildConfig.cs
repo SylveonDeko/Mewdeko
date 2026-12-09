@@ -156,5 +156,6 @@ namespace DataModel
 		[Column("WizardSkipped"                                                                                                       )] public bool      WizardSkipped                      { get; set; } // boolean
 		[Column("HasBasicSetup"                                                                                                       )] public bool      HasBasicSetup                      { get; set; } // boolean
 		[Column("ChatTriggerMemberCreate"                                                                                             )] public bool      ChatTriggerMemberCreate            { get; set; } // boolean
+		[Column("WizardChecklistDismissed"                                                                                            )] public bool      WizardChecklistDismissed           { get; set; } // boolean
 	}
 }

@@ -5,8 +5,10 @@ using Mewdeko.Common.Attributes.InteractionCommands;
 using Mewdeko.Modules.RoleStates.Services;
 using Mewdeko.Services.Settings;
 
-namespace Mewdeko.Modules.RoleStates;
+namespace Mewdeko.Modules.Administration;
 
+public partial class SlashRoles
+{
 /// <summary>
 ///     Provides slash commands for managing RoleStates in a guild. RoleStates allow the bot to save the roles of users
 ///     when they leave the server and automatically reassign those roles if they rejoin.
@@ -17,7 +19,7 @@ namespace Mewdeko.Modules.RoleStates;
 ///     Commands in this module allow administrators to enable/disable the feature, manage settings, and manipulate role
 ///     states for specific users.
 /// </remarks>
-[Group("rolestates", "Manage roles for users when they leave and rejoin!")]
+[Group("states", "Manage roles for users when they leave and rejoin!")]
 public class SlashRoleStates(BotConfigService bss, InteractiveService interactivity)
     : MewdekoSlashModuleBase<RoleStatesService>
 {
@@ -493,4 +495,5 @@ public class SlashRoleStates(BotConfigService bss, InteractiveService interactiv
             await ctx.Interaction.SendErrorFollowupAsync(
                 $"{bss.Data.ErrorEmote} {Strings.NoRoleStatesSaved(ctx.Guild.Id)}", Config);
     }
+}
 }

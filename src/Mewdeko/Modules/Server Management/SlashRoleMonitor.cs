@@ -5,13 +5,15 @@ using Mewdeko.Common.Autocompleters;
 using Mewdeko.Modules.Administration.Common;
 using Mewdeko.Modules.Server_Management.Services;
 
-namespace Mewdeko.Modules.Server_Management;
+namespace Mewdeko.Modules.Administration;
 
+public partial class SlashRoles
+{
 /// <summary>
 ///     Slash commands for managing role monitoring settings, blacklists, and whitelists.
 /// </summary>
 /// <param name="dbFactory">The database connection factory.</param>
-[Group("rolemonitor", "Monitor and punish dangerous role or permission grants")]
+[Group("monitor", "Monitor and punish dangerous role or permission grants")]
 public class SlashRoleMonitor(IDataConnectionFactory dbFactory) : MewdekoSlashModuleBase<RoleMonitorService>
 {
     private async Task<bool> IsServerOwner()
@@ -314,4 +316,5 @@ public class SlashRoleMonitor(IDataConnectionFactory dbFactory) : MewdekoSlashMo
 
         await ctx.Interaction.FollowupAsync(embed: embed.Build()).ConfigureAwait(false);
     }
+}
 }

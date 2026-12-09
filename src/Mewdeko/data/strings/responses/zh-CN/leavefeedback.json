@@ -14,5 +14,20 @@
   "leave_feedback_reason_testing": "只是测试一下",
   "leave_feedback_thanks": "收到，已记录：**{0}**。如果还想补充什么，可以点下面的按钮。",
   "leave_feedback_submitted": "谢谢你，反馈已经转达！",
-  "leave_feedback_dismissed": "没问题，之后不会再问你了。"
+  "leave_feedback_dismissed": "没问题，之后不会再问你了。",
+  "leave_feedback_area_desc": "你想设置什么？",
+  "leave_feedback_area_placeholder": "选择最接近的一项",
+  "leave_feedback_area_thanks": "收到，已记录：**{0}**，设置内容：**{1}**。如果还想补充什么，可以点下面的按钮。",
+  "leave_feedback_area_welcome": "欢迎与离开消息",
+  "leave_feedback_area_moderation": "管理与自动管理",
+  "leave_feedback_area_logging": "日志",
+  "leave_feedback_area_tickets": "工单",
+  "leave_feedback_area_roles": "角色与角色菜单",
+  "leave_feedback_area_xp": "经验值与等级",
+  "leave_feedback_area_music": "音乐",
+  "leave_feedback_area_triggers": "聊天触发器",
+  "leave_feedback_area_dashboard": "控制面板",
+  "leave_feedback_area_commands": "找到正确的命令",
+  "leave_feedback_area_permissions": "权限",
+  "leave_feedback_area_other": "其他"
 }

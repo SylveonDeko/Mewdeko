@@ -6,8 +6,8 @@ This guide covers how to set up and run your own instance of Mewdeko on Windows.
 
 ### Required Software
 
-1. **.NET 10 SDK**
-   - Download from [Microsoft .NET Downloads](https://dotnet.microsoft.com/download/dotnet/10.0)
+1. **.NET 11 SDK**
+   - Download from [Microsoft .NET Downloads](https://dotnet.microsoft.com/download/dotnet/11.0)
    - Verify installation by running `dotnet --version` in Command Prompt
 
 2. **PostgreSQL**
@@ -57,7 +57,7 @@ This guide covers how to set up and run your own instance of Mewdeko on Windows.
    dotnet build src/Mewdeko/Mewdeko.csproj -c Release
    ```
 
-3. The built files will be in `src/Mewdeko/bin/Release/net10.0/`
+3. The built files will be in `src/Mewdeko/bin/Release/net11.0/`
 
 ## Configuration
 

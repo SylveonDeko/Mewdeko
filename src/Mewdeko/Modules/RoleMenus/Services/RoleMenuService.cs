@@ -1899,6 +1899,50 @@ public class RoleMenuService : INService, IReadyExecutor, IUnloadableService
     }
 
     /// <summary>
+    ///     Lists a guild's menus that members can use right now: posted, on, and not expired.
+    /// </summary>
+    /// <param name="guildId">The guild ID.</param>
+    /// <returns>The active menus with their options.</returns>
+    public IReadOnlyList<RoleMenu> GetActiveMenus(ulong guildId)
+    {
+        var now = DateTime.UtcNow;
+        return menus.Values
+            .Where(m => m.GuildId == guildId && m.Enabled && m.MessageId is not null &&
+                        (m.ExpiresAt is null || m.ExpiresAt > now))
+            .ToList();
+    }
+
+    /// <summary>
+    ///     Gives or takes one role the way a pick on a menu would, following the menu's access rules, mode and limits.
+    /// </summary>
+    /// <param name="member">The member.</param>
+    /// <param name="menuId">The menu ID.</param>
+    /// <param name="roleId">The role, which must be an option of the menu.</param>
+    /// <param name="add">Whether the member is picking the role up or putting it down.</param>
+    /// <returns>What changed and any notes, or null when the menu or option is gone.</returns>
+    public async Task<RoleMenuOutcome?> RequestRoleAsync(SocketGuildUser member, int menuId, ulong roleId, bool add)
+    {
+        var menu = await GetMenuAsync(menuId);
+        var option = menu?.Options.FirstOrDefault(o => o.RoleId == roleId);
+        if (menu is null || option is null || menu.GuildId != member.Guild.Id || !menu.Enabled ||
+            menu.ExpiresAt is { } expiresAt && expiresAt <= DateTime.UtcNow)
+            return null;
+
+        var blocked = AccessProblem(member.Guild, member, menu);
+        if (blocked is not null)
+        {
+            var refused = new RoleMenuOutcome();
+            refused.Notes.Add(blocked);
+            return refused;
+        }
+
+        var trigger = (RoleMenuStyle)menu.Style == RoleMenuStyle.Reactions
+            ? add ? RoleMenuTrigger.ReactionAdded : RoleMenuTrigger.ReactionRemoved
+            : RoleMenuTrigger.Pick;
+        return await ApplyAsync(menu, member, [option], trigger);
+    }
+
+    /// <summary>
     ///     Gives or takes roles when a member adds or removes a reaction on a reaction menu.
     /// </summary>
     /// <param name="message">The message reacted to.</param>

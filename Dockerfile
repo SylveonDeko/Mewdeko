@@ -1,7 +1,7 @@
 # syntax=docker/dockerfile:1
 
 # ===== BUILD STAGE =====
-FROM --platform=$BUILDPLATFORM mcr.microsoft.com/dotnet/sdk:10.0 AS build
+FROM --platform=$BUILDPLATFORM mcr.microsoft.com/dotnet/sdk:11.0 AS build
 ARG TARGETARCH
 
 WORKDIR /source
@@ -26,7 +26,7 @@ RUN dotnet publish \
     /p:UseAppHost=false
 
 # ===== RUNTIME STAGE =====
-FROM mcr.microsoft.com/dotnet/aspnet:10.0 AS runtime
+FROM mcr.microsoft.com/dotnet/aspnet:11.0 AS runtime
 
 # Install curl for healthchecks
 RUN apt-get update && \

@@ -14,5 +14,20 @@
   "leave_feedback_reason_testing": "그냥 뭔가 테스트 중이었어요",
   "leave_feedback_thanks": "감사해요, 기록했어요: **{0}**. 다른 내용을 추가하고 싶으시면 아래 버튼을 사용해 주세요.",
   "leave_feedback_submitted": "감사해요, 피드백을 전달했어요!",
-  "leave_feedback_dismissed": "괜찮아요, 다시 묻지 않을게요."
+  "leave_feedback_dismissed": "괜찮아요, 다시 묻지 않을게요.",
+  "leave_feedback_area_desc": "무엇을 설정하려고 하셨나요?",
+  "leave_feedback_area_placeholder": "가장 가까운 항목을 골라 주세요",
+  "leave_feedback_area_thanks": "감사해요, 기록했어요: **{0}** (**{1}** 설정 중). 다른 내용을 추가하고 싶으시면 아래 버튼을 사용해 주세요.",
+  "leave_feedback_area_welcome": "환영 및 작별 메시지",
+  "leave_feedback_area_moderation": "관리 및 자동 관리",
+  "leave_feedback_area_logging": "로그",
+  "leave_feedback_area_tickets": "티켓",
+  "leave_feedback_area_roles": "역할 및 역할 메뉴",
+  "leave_feedback_area_xp": "XP 및 레벨",
+  "leave_feedback_area_music": "음악",
+  "leave_feedback_area_triggers": "채팅 트리거",
+  "leave_feedback_area_dashboard": "대시보드",
+  "leave_feedback_area_commands": "알맞은 명령어 찾기",
+  "leave_feedback_area_permissions": "권한",
+  "leave_feedback_area_other": "기타"
 }

@@ -50,15 +50,17 @@ public class LeaveFeedbackController(GuildLeaveFeedbackService service, BotCrede
     /// <param name="search">Optional search across guild name and comment.</param>
     /// <param name="page">The 1-based page number.</param>
     /// <param name="pageSize">The page size (max 200).</param>
+    /// <param name="area">Optional area key filter.</param>
     [HttpGet]
     public async Task<IActionResult> GetFeedback(
         [FromQuery] string? reason = null,
         [FromQuery] string? status = null,
         [FromQuery] string? search = null,
         [FromQuery] int page = 1,
-        [FromQuery] int pageSize = 50)
+        [FromQuery] int pageSize = 50,
+        [FromQuery] string? area = null)
     {
-        var (items, total) = await service.GetPageAsync(reason, status, search, page, pageSize);
+        var (items, total) = await service.GetPageAsync(reason, status, search, page, pageSize, area);
 
         return Ok(new LeaveFeedbackPageResponse
         {
@@ -97,12 +99,12 @@ public class LeaveFeedbackController(GuildLeaveFeedbackService service, BotCrede
     }
 
     /// <summary>
-    ///     Returns aggregate counts by status and by reason.
+    ///     Returns aggregate counts by status, by reason and by area.
     /// </summary>
     [HttpGet("stats")]
     public async Task<IActionResult> GetStats()
     {
-        var (total, answered, dismissed, pending, withComment, byReason) = await service.GetStatsAsync();
+        var (total, answered, dismissed, pending, withComment, byReason, byArea) = await service.GetStatsAsync();
 
         return Ok(new LeaveFeedbackStatsResponse
         {
@@ -114,6 +116,10 @@ public class LeaveFeedbackController(GuildLeaveFeedbackService service, BotCrede
             Reasons = GuildLeaveFeedbackService.ReasonKeys.Select(key => new LeaveFeedbackReasonResponse
             {
                 Key = key, Label = service.GetReasonLabel(key, null), Count = byReason.GetValueOrDefault(key)
+            }).ToList(),
+            Areas = GuildLeaveFeedbackService.AreaKeys.Select(key => new LeaveFeedbackReasonResponse
+            {
+                Key = key, Label = service.GetAreaLabel(key, null), Count = byArea.GetValueOrDefault(key)
             }).ToList()
         });
     }
@@ -158,6 +164,8 @@ public class LeaveFeedbackController(GuildLeaveFeedbackService service, BotCrede
             JoinedAt = AsUtc(entry.JoinedAt),
             Reason = entry.Reason,
             ReasonLabel = entry.Reason is null ? null : service.GetReasonLabel(entry.Reason, null),
+            Area = entry.ConfusingArea,
+            AreaLabel = entry.ConfusingArea is null ? null : service.GetAreaLabel(entry.ConfusingArea, null),
             Comment = entry.Comment,
             Dismissed = entry.Dismissed,
             AnsweredAt = AsUtc(entry.AnsweredAt),

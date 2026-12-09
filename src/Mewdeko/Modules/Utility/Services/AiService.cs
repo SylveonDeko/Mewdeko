@@ -339,10 +339,18 @@ public class AiService : INService
         var timeout = DateTime.UtcNow.AddMinutes(1);
         var lookups = new List<ClaudeToolCall>();
 
-        if (aiClient is ClaudeClient claudeClient)
-            await RunClaudeTurns(claudeClient);
-        else
-            await RunPlainStream();
+        try
+        {
+            if (aiClient is ClaudeClient claudeClient)
+                await RunClaudeTurns(claudeClient);
+            else
+                await RunPlainStream();
+        }
+        catch
+        {
+            await db.AiMessages.Where(m => m.Id == userMessage.Id).DeleteAsync();
+            throw;
+        }
 
         requestTimer.Stop();
         collector.Counter("ai.requests", 1, ("model", model), ("provider", provider), ("ok", "1"));

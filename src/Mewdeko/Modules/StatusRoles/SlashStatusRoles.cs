@@ -7,12 +7,14 @@ using Mewdeko.Common.Autocompleters;
 using Mewdeko.Modules.StatusRoles.Services;
 using Mewdeko.Services.Settings;
 
-namespace Mewdeko.Modules.StatusRoles;
+namespace Mewdeko.Modules.Administration;
 
+public partial class SlashRoles
+{
 /// <summary>
 ///     Slash Module for managing roles that are assigned when a user has a specific status.
 /// </summary>
-[Group("statusroles", "Manage roles that are assigned when a user has a specific status.")]
+[Group("status", "Manage roles that are assigned when a user has a specific status.")]
 public class SlashStatusRoles(BotConfigService bss, InteractiveService interactivity)
     : MewdekoSlashModuleBase<StatusRolesService>
 {
@@ -322,4 +324,5 @@ public class SlashStatusRoles(BotConfigService bss, InteractiveService interacti
                 .WithOkColor();
         }
     }
+}
 }

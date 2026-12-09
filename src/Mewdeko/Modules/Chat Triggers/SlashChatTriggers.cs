@@ -16,10 +16,7 @@ namespace Mewdeko.Modules.Chat_Triggers;
 /// </summary>
 [Group("triggers", "Manage chat triggers.")]
 // [RequireUserPermission(GuildPermission.Administrator)] coming soon???
-public partial class SlashChatTriggers(
-    IHttpClientFactory clientFactory,
-    InteractiveService interactivity,
-    BotConfig config)
+public partial class SlashChatTriggers(BotConfig config)
     : MewdekoSlashModuleBase<ChatTriggersService>
 {
     /// <summary>
@@ -36,62 +33,6 @@ public partial class SlashChatTriggers(
         var ct = await Service.GetChatTriggers(guildId, triggerId);
         await Service.RunInteractionTrigger(ctx.Interaction as SocketInteraction, ct).ConfigureAwait(false);
     }
-
-    /// <summary>
-    ///     Exports Chat Triggers into a .yml file.
-    /// </summary>
-    /// <example>/triggers export</example>
-    [SlashCommand("export", "Exports Chat Triggers into a .yml file.")]
-    [RequireContext(ContextType.Guild)]
-    [SlashUserPerm(GuildPermission.Administrator)]
-    [CheckPermissions]
-    public async Task CtsExport()
-    {
-        await DeferAsync().ConfigureAwait(false);
-
-        var serialized = await Service.ExportCrs(ctx.Guild?.Id);
-        var stream = await serialized.ToStream().ConfigureAwait(false);
-        await using var _ = stream.ConfigureAwait(false);
-        await FollowupWithFileAsync(stream, "cts-export.yml").ConfigureAwait(false);
-
-        await FollowupWithTriggerStatus().ConfigureAwait(false);
-    }
-
-    /// <summary>
-    ///     Imports Chat Triggers from a .yml file.
-    /// </summary>
-    /// <param name="file">The yml file to import.</param>
-    /// <example>/triggers import</example>
-    [SlashCommand("import", "Imports Chat Triggers from a .yml file.")]
-    [RequireContext(ContextType.Guild)]
-    [SlashUserPerm(GuildPermission.Administrator)]
-    [CheckPermissions]
-    public async Task CtsImport(IAttachment file)
-    {
-        await DeferAsync().ConfigureAwait(false);
-
-        using var client = clientFactory.CreateClient();
-        var content = await client.GetStringAsync(file.Url).ConfigureAwait(false);
-
-        if (string.IsNullOrWhiteSpace(content))
-        {
-            await FollowupAsync(Strings.ExprImportNoInput(ctx.Guild.Id)).ConfigureAwait(false);
-            await FollowupWithTriggerStatus().ConfigureAwait(false);
-            return;
-        }
-
-        var succ = await Service.ImportCrsAsync(ctx.User as IGuildUser, content).ConfigureAwait(false);
-        if (!succ)
-        {
-            await FollowupAsync(Strings.ExprImportInvalidData(ctx.Guild.Id)).ConfigureAwait(false);
-            await FollowupWithTriggerStatus().ConfigureAwait(false);
-            return;
-        }
-
-        await FollowupAsync(Strings.ExprImportSuccess(ctx.Guild.Id)).ConfigureAwait(false);
-        await FollowupWithTriggerStatus().ConfigureAwait(false);
-    }
-
 
     /// <summary>
     ///     Adds a new chat trigger.
@@ -194,69 +135,6 @@ public partial class SlashChatTriggers(
     }
 
     /// <summary>
-    ///     Sets the type of prefix this chat trigger will use.
-    /// </summary>
-    /// <param name="id">The chat trigger's id.</param>
-    /// <param name="type">The type of prefix to use. <see cref="RequirePrefixType" /></param>
-    /// <example>/triggers prefix-type 9987 Guild</example>
-    [SlashCommand("prefix-type", "Sets the type of prefix this chat trigger will use")]
-    [SlashUserPerm(GuildPermission.Administrator)]
-    [CheckPermissions]
-    public async Task CtPrefixType
-    (
-        [Summary("id", "The chat trigger's id.")] [Autocomplete(typeof(ChatTriggerAutocompleter))]
-        int id,
-        [Summary("type", "The type of prefix to use.")]
-        RequirePrefixType type
-    )
-    {
-        var res = await Service.SetPrefixType(ctx.Guild?.Id, id, type).ConfigureAwait(false);
-
-        if (res is null)
-        {
-            await ReplyErrorAsync(Strings.NoFoundId(ctx.Guild.Id)).ConfigureAwait(false);
-        }
-        else
-        {
-            await RespondAsync(
-                    embed: Service.GetEmbed(res, ctx.Guild?.Id, Strings.EditedChatTrig(ctx.Guild.Id)).Build())
-                .ConfigureAwait(false);
-        }
-    }
-
-
-    /// <summary>
-    ///     Sets the prefix for a chat trigger when the prefix type is custom.
-    /// </summary>
-    /// <param name="id">The chat trigger's id.</param>
-    /// <param name="prefix">The prefix to use when the prefix type is custom.</param>
-    /// <example>/triggers prefix 9987 !</example>
-    [SlashCommand("prefix", "Sets prefix this chat trigger when prefix type is custom")]
-    [SlashUserPerm(GuildPermission.Administrator)]
-    [CheckPermissions]
-    public async Task CtPrefix
-    (
-        [Summary("id", "The chat trigger's id.")] [Autocomplete(typeof(ChatTriggerAutocompleter))]
-        int id,
-        [Summary("prefix", "The prefix to use when prefix type is custom")]
-        string prefix)
-    {
-        var res = await Service.SetPrefix(ctx.Guild?.Id, id, prefix).ConfigureAwait(false);
-
-        if (res is null)
-        {
-            await ReplyErrorAsync(Strings.NoFoundId(ctx.Guild.Id)).ConfigureAwait(false);
-        }
-        else
-        {
-            await RespondAsync(
-                    embed: Service.GetEmbed(res, ctx.Guild?.Id, Strings.EditedChatTrig(ctx.Guild.Id)).Build())
-                .ConfigureAwait(false);
-        }
-    }
-
-
-    /// <summary>
     ///     Lists the logic blocks chat trigger responses support.
     /// </summary>
     /// <example>/triggers blocks</example>
@@ -270,130 +148,6 @@ public partial class SlashChatTriggers(
             .WithDescription(ChatTriggers.BlocksHelp);
 
         await RespondAsync(embed: eb.Build()).ConfigureAwait(false);
-    }
-
-    /// <summary>
-    ///     Lists chat triggers.
-    /// </summary>
-    /// <example>/triggers list</example>
-    [SlashCommand("list", "List chat triggers.")]
-    [SlashUserPerm(GuildPermission.Administrator)]
-    [CheckPermissions]
-    public async Task ListChatTriggers()
-    {
-        var chatTriggers = await Service.GetChatTriggersFor(ctx.Guild?.Id);
-
-        var paginator = new LazyPaginatorBuilder()
-            .AddUser(ctx.User)
-            .WithPageFactory(PageFactory)
-            .WithFooter(PaginatorFooter.PageNumber | PaginatorFooter.Users)
-            .WithMaxPageIndex(chatTriggers.Length / 20)
-            .WithDefaultEmotes()
-            .WithActionOnCancellation(ActionOnStop.DeleteMessage)
-            .Build();
-
-        await interactivity
-            .SendPaginatorAsync(paginator, ctx.Interaction as SocketInteraction, TimeSpan.FromMinutes(60))
-            .ConfigureAwait(false);
-
-        async Task<PageBuilder> PageFactory(int page)
-        {
-            await Task.CompletedTask.ConfigureAwait(false);
-            return new PageBuilder().WithColor(Mewdeko.OkColor).WithTitle(Strings.ChatTriggers(ctx.Guild.Id))
-                .WithDescription(string.Join("\n",
-                    chatTriggers.OrderBy(cr => cr.Trigger).Skip(page * 20)
-                        .Take(20).Select(cr =>
-                        {
-                            var str = $"`#{cr.Id}` {cr.Trigger}";
-                            if (cr.AutoDeleteTrigger)
-                                str = $"🗑{str}";
-                            if (cr.DmResponse)
-                                str = $"📪{str}";
-                            var reactions = cr.GetReactions();
-                            if (reactions.Length > 0)
-                            {
-                                str =
-                                    $"{str} // {string.Join(" ", reactions)}";
-                            }
-
-                            return str;
-                        })));
-        }
-
-        await FollowupWithTriggerStatus().ConfigureAwait(false);
-    }
-
-
-    /// <summary>
-    ///     Lists chat triggers grouped by trigger.
-    /// </summary>
-    /// <example>/triggers list-group</example>
-    [SlashCommand("list-group", "List chat triggers..")]
-    [SlashUserPerm(GuildPermission.Administrator)]
-    [CheckPermissions]
-    public async Task ListChatTriggersGroup()
-    {
-        var chatTriggers = await Service.GetChatTriggersFor(ctx.Guild?.Id);
-
-        if (!chatTriggers.Any())
-        {
-            await ctx.Interaction.SendErrorAsync(Strings.NoFound(ctx.Guild.Id), config).ConfigureAwait(false);
-        }
-        else
-        {
-            var ordered = chatTriggers
-                .GroupBy(ct => ct.Trigger)
-                .OrderBy(ct => ct.Key)
-                .ToList();
-
-            var paginator = new LazyPaginatorBuilder()
-                .AddUser(ctx.User)
-                .WithPageFactory(PageFactory)
-                .WithFooter(PaginatorFooter.PageNumber | PaginatorFooter.Users)
-                .WithMaxPageIndex(chatTriggers.Length / 20)
-                .WithDefaultEmotes()
-                .WithActionOnCancellation(ActionOnStop.DeleteMessage)
-                .Build();
-
-            await interactivity
-                .SendPaginatorAsync(paginator, Context.Interaction as SocketInteraction, TimeSpan.FromMinutes(60))
-                .ConfigureAwait(false);
-
-            async Task<PageBuilder> PageFactory(int page)
-            {
-                await Task.CompletedTask.ConfigureAwait(false);
-                return new PageBuilder().WithColor(Mewdeko.OkColor).WithTitle(Strings.Name(ctx.Guild.Id))
-                    .WithDescription(string.Join("\r\n",
-                        ordered.Skip(page * 20).Take(20).Select(ct =>
-                            $"**{ct.Key.Trim().ToLowerInvariant()}** `x{ct.Count()}`")));
-            }
-        }
-
-        await FollowupWithTriggerStatus().ConfigureAwait(false);
-    }
-
-
-    /// <summary>
-    ///     Shows the response of a chat trigger.
-    /// </summary>
-    /// <param name="id">The chat trigger's id.</param>
-    /// <example>/triggers show 9987</example>
-    [SlashCommand("show", "Shows the response of a chat trigger.")]
-    [SlashUserPerm(GuildPermission.Administrator)]
-    [CheckPermissions]
-    public async Task ShowChatTrigger(
-        [Summary("id", "The chat trigger's id")] [Autocomplete(typeof(ChatTriggerAutocompleter))]
-        int id)
-    {
-        var found = await Service.GetChatTriggers(ctx.Guild?.Id, id);
-
-        if (found == null)
-            await ctx.Interaction.SendErrorAsync(Strings.NoFoundId(ctx.Guild.Id), config).ConfigureAwait(false);
-        else
-            await ctx.Interaction.RespondAsync(embed: Service.GetEmbed(found, ctx.Guild?.Id).Build())
-                .ConfigureAwait(false);
-
-        await FollowupWithTriggerStatus().ConfigureAwait(false);
     }
 
     /// <summary>
@@ -548,41 +302,6 @@ public partial class SlashChatTriggers(
 
         await FollowupWithTriggerStatus().ConfigureAwait(false);
     }
-
-    /// <summary>
-    ///     Changes the valid types of the trigger.
-    /// </summary>
-    /// <param name="id">The chat trigger's id.</param>
-    /// <param name="type">The type to enable/disable. <see cref="ChatTriggerType" /></param>
-    /// <param name="enabled">Should the type be enabled?</param>
-    /// <example>/triggers valid-types 9987 Message true</example>
-    [SlashCommand("valid-types", "Change the valid types of the trigger")]
-    [SlashUserPerm(GuildPermission.Administrator)]
-    [CheckPermissions]
-    public async Task ChatTriggerValidType(
-        [Summary("trigger", "The chat trigger to edit.")] [Autocomplete(typeof(ChatTriggerAutocompleter))]
-        int id,
-        [Summary("type", "The type to enable/disable.")]
-        ChatTriggerType type,
-        [Summary("enabled", "Should the type be enabled?")]
-        bool enabled)
-    {
-        var res = await Service.SetValidTriggerType(ctx.Guild?.Id, id, type, enabled).ConfigureAwait(false);
-
-        if (res is null)
-        {
-            await ReplyErrorAsync(Strings.NoFoundId(ctx.Guild.Id)).ConfigureAwait(false);
-        }
-        else
-        {
-            await RespondAsync(
-                    embed: Service.GetEmbed(res, ctx.Guild?.Id, Strings.EditedChatTrig(ctx.Guild.Id)).Build())
-                .ConfigureAwait(false);
-        }
-
-        await FollowupWithTriggerStatus().ConfigureAwait(false);
-    }
-
 
     /// <summary>
     ///     Clears all chat triggers.

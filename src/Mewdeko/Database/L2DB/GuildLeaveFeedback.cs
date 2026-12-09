@@ -55,6 +55,12 @@ public class GuildLeaveFeedback
     public string? Reason { get; set; }
 
     /// <summary>
+    ///     The area key the owner said they were trying to set up when they picked the confusing reason.
+    /// </summary>
+    [Column("ConfusingArea")]
+    public string? ConfusingArea { get; set; }
+
+    /// <summary>
     ///     Free text the owner wrote in the follow-up modal.
     /// </summary>
     [Column("Comment")]

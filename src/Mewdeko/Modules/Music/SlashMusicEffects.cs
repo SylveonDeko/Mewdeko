@@ -12,10 +12,12 @@ using Mewdeko.Modules.Music.CustomPlayer;
 
 namespace Mewdeko.Modules.Music;
 
+public partial class SlashMusic
+{
 /// <summary>
 ///     Slash commands for applying audio effects to the music player.
 /// </summary>
-[Group("musicfx", "Audio effects for the music player")]
+[Group("fx", "Audio effects for the music player")]
 public class SlashMusicEffects(
     IAudioService service,
     GuildSettingsService guildSettingsService) : MewdekoSlashCommandModule
@@ -615,4 +617,5 @@ public class SlashMusicEffects(
 
         return ValueTask.FromResult(new MewdekoPlayer(properties));
     }
+}
 }

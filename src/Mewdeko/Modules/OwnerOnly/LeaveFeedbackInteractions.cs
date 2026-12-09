@@ -29,10 +29,70 @@ public class LeaveFeedbackInteractions : MewdekoSlashModuleBase<GuildLeaveFeedba
 
         await Service.SetReason(record.Id, reason).ConfigureAwait(false);
 
+        if (reason == GuildLeaveFeedbackService.ConfusingReasonKey)
+        {
+            var areaEmbed = new EmbedBuilder()
+                .WithOkColor()
+                .WithDescription(Strings.LeaveFeedbackAreaDesc(record.GuildId));
+
+            var areaComponents = new ComponentBuilder()
+                .WithSelectMenu(Service.BuildAreaMenu(record.Id, record.GuildId))
+                .Build();
+
+            await ((SocketMessageComponent)ctx.Interaction)
+                .UpdateAsync(x =>
+                {
+                    x.Embed = areaEmbed.Build();
+                    x.Components = areaComponents;
+                }).ConfigureAwait(false);
+
+            await Service.Report(record.Id, ctx.User).ConfigureAwait(false);
+            return;
+        }
+
         var eb = new EmbedBuilder()
             .WithOkColor()
             .WithDescription(Strings.LeaveFeedbackThanks(record.GuildId,
                 Service.GetReasonLabel(reason, record.GuildId)));
+
+        var components = new ComponentBuilder()
+            .WithButton(Strings.LeaveFeedbackWriteButton(record.GuildId), $"leavefb:comment:{record.Id}",
+                ButtonStyle.Secondary)
+            .Build();
+
+        await ((SocketMessageComponent)ctx.Interaction)
+            .UpdateAsync(x =>
+            {
+                x.Embed = eb.Build();
+                x.Components = components;
+            }).ConfigureAwait(false);
+
+        await Service.Report(record.Id, ctx.User).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    ///     Stores the area picked after the confusing reason and offers to collect more detail.
+    /// </summary>
+    /// <param name="feedbackId">The id of the feedback record the dm was sent for.</param>
+    /// <param name="values">The selected area keys.</param>
+    [ComponentInteraction("leavefb:area:*", true)]
+    public async Task AreaSelected(string feedbackId, string[] values)
+    {
+        var record = await Resolve(feedbackId).ConfigureAwait(false);
+        if (record is null)
+            return;
+
+        var area = values.FirstOrDefault();
+        if (area is null || !GuildLeaveFeedbackService.AreaKeys.Contains(area))
+            return;
+
+        await Service.SetConfusingArea(record.Id, area).ConfigureAwait(false);
+
+        var eb = new EmbedBuilder()
+            .WithOkColor()
+            .WithDescription(Strings.LeaveFeedbackAreaThanks(record.GuildId,
+                Service.GetReasonLabel(GuildLeaveFeedbackService.ConfusingReasonKey, record.GuildId),
+                Service.GetAreaLabel(area, record.GuildId)));
 
         var components = new ComponentBuilder()
             .WithButton(Strings.LeaveFeedbackWriteButton(record.GuildId), $"leavefb:comment:{record.Id}",

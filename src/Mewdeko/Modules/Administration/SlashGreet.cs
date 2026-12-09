@@ -9,7 +9,7 @@ namespace Mewdeko.Modules.Administration;
 ///     Slash commands for the boost, bye and DM greet messages as well as the leave webhook.
 /// </summary>
 [Group("greet", "Boost, bye and DM greet messages")]
-public class SlashGreet : MewdekoSlashModuleBase<GreetSettingsService>
+public partial class SlashGreet :MewdekoSlashModuleBase<GreetSettingsService>
 {
     /// <summary>
     ///     Saves the message submitted through the greet message modal for the given kind of greet.

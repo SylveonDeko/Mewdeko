@@ -46,6 +46,16 @@ public class LeaveFeedbackEntryResponse
     public string? ReasonLabel { get; set; }
 
     /// <summary>
+    ///     The area key the owner said they were trying to set up, if they were asked.
+    /// </summary>
+    public string? Area { get; set; }
+
+    /// <summary>
+    ///     The human readable label for <see cref="Area" />.
+    /// </summary>
+    public string? AreaLabel { get; set; }
+
+    /// <summary>
     ///     The free text the owner wrote, if any.
     /// </summary>
     public string? Comment { get; set; }
@@ -209,4 +219,9 @@ public class LeaveFeedbackStatsResponse
     ///     Every reason with its label and count, in display order.
     /// </summary>
     public IReadOnlyList<LeaveFeedbackReasonResponse> Reasons { get; set; } = [];
+
+    /// <summary>
+    ///     Every area with its label and count, in display order.
+    /// </summary>
+    public IReadOnlyList<LeaveFeedbackReasonResponse> Areas { get; set; } = [];
 }

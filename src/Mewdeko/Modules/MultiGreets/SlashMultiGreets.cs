@@ -6,12 +6,14 @@ using Humanizer;
 using Mewdeko.Common.Attributes.InteractionCommands;
 using Mewdeko.Modules.MultiGreets.Services;
 
-namespace Mewdeko.Modules.MultiGreets;
+namespace Mewdeko.Modules.Administration;
 
+public partial class SlashGreet
+{
 /// <summary>
 ///     Slash commands for MultiGreets.
 /// </summary>
-[Group("multigreets", "Set or manage MultiGreets.")]
+[Group("multi", "Set or manage MultiGreets.")]
 public class SlashMultiGreets : MewdekoSlashModuleBase<MultiGreetService>
 {
     /// <summary>
@@ -433,4 +435,5 @@ public class SlashMultiGreets : MewdekoSlashModuleBase<MultiGreetService>
                 enabled ? Strings.Will(ctx.Guild.Id) : Strings.WillNot(ctx.Guild.Id)))
             .ConfigureAwait(false);
     }
+}
 }

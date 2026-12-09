@@ -90,7 +90,7 @@ All submissions require review. Maintainers will:
 
 ### Prerequisites
 
-- .NET 10 SDK
+- .NET 11 SDK
 - PostgreSQL
 - Redis
 - Your preferred IDE (Visual Studio, VS Code, Rider)

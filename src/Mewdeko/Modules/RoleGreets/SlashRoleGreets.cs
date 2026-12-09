@@ -6,13 +6,15 @@ using Humanizer;
 using Mewdeko.Common.Attributes.InteractionCommands;
 using Mewdeko.Modules.RoleGreets.Services;
 
-namespace Mewdeko.Modules.RoleGreets;
+namespace Mewdeko.Modules.Administration;
 
+public partial class SlashGreet
+{
 /// <summary>
 ///     Provides slash commands for managing role greet messages in a Discord guild. Role greets are messages automatically
 ///     sent when a user receives a specific role.
 /// </summary>
-[Group("rolegreets", "Set or manage RoleGreets.")]
+[Group("role", "Set or manage RoleGreets.")]
 public class SlashRoleGreets(InteractiveService interactivity, HttpClient httpClient)
     : MewdekoSlashModuleBase<RoleGreetService>
 {
@@ -326,4 +328,5 @@ public class SlashRoleGreets(InteractiveService interactivity, HttpClient httpCl
                 .WithOkColor();
         }
     }
+}
 }

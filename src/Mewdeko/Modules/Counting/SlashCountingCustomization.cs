@@ -4,10 +4,12 @@ using Mewdeko.Modules.Counting.Services;
 
 namespace Mewdeko.Modules.Counting;
 
+public partial class SlashCounting
+{
 /// <summary>
 ///     Slash commands for customizing counting behavior and messages.
 /// </summary>
-[Group("counting-config", "Configure counting customization")]
+[Group("customize", "Configure counting customization")]
 public class SlashCountingCustomization : MewdekoSlashModuleBase<CountingService>
 {
     /// <summary>
@@ -297,4 +299,5 @@ public class SlashCountingCustomization : MewdekoSlashModuleBase<CountingService
         await Service.SetCooldownAsync(channel.Id, seconds);
         await ConfirmAsync(Strings.CountingCooldownSet(ctx.Guild.Id, channel.Mention, seconds));
     }
+}
 }

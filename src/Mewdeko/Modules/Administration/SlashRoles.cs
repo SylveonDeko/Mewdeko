@@ -21,7 +21,7 @@ namespace Mewdeko.Modules.Administration;
 /// <param name="muteService">Service for managing timed roles and mutes.</param>
 /// <param name="selfAssignedRoles">Service for self-assignable roles.</param>
 [Group("roles", "Role management")]
-public class SlashRoles(
+public partial class SlashRoles(
     ILogger<SlashRoles> logger,
     MuteService muteService,
     SelfAssignedRolesService selfAssignedRoles)

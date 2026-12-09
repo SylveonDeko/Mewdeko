@@ -10,6 +10,7 @@ using Fergun.Interactive.Pagination;
 using Mewdeko.Common.Attributes.TextCommands;
 using Mewdeko.Common.ModuleBehaviors;
 using Mewdeko.Modules.Administration.Services;
+using Mewdeko.Modules.Help.Common;
 using Mewdeko.Modules.OwnerOnly.Services;
 using Mewdeko.Modules.Permissions.Common;
 using Mewdeko.Modules.Permissions.Services;
@@ -747,15 +748,41 @@ public class HelpService : INService, IReadyExecutor
             : creds.DashboardUrl.TrimEnd('/');
         var setupUrl = $"{dashboard}/wizard?guild={guild.Id}&type=quick-setup";
 
+        var inviter = await ResolveInviter(guild).ConfigureAwait(false);
+        if (inviter is null)
+            logger.LogDebug("Could not identify who invited the bot to {GuildId}, posting the welcome message in the server",
+                guild.Id);
+        else
+        {
+            try
+            {
+                var (embed, components) = BuildJoinMessage(px, setupUrl, false);
+                await inviter.SendMessageAsync(embed: embed, components: components).ConfigureAwait(false);
+                return;
+            }
+            catch (HttpException)
+            {
+                logger.LogDebug("Inviter {UserId} for guild {GuildId} has DMs closed, posting the welcome message in the server",
+                    inviter.Id, guild.Id);
+            }
+        }
+
+        await PostJoinMessageInGuild(guild, BuildJoinMessage(px, setupUrl, true)).ConfigureAwait(false);
+    }
+
+    private (Discord.Embed Embed, MessageComponent Components) BuildJoinMessage(string prefix, string setupUrl,
+        bool postedInServer)
+    {
+        var opening = postedInServer ? "Thanks for adding Mewdeko!" : "Hi, thanks for inviting Mewdeko!";
         var eb = new EmbedBuilder
         {
             Description =
-                $"Hi, thanks for inviting Mewdeko! The quickest way to get set up is the dashboard, which walks you through the features most servers want. Everything is also available from commands, using the `{px}` prefix."
+                $"{opening} The quickest way to get set up is the dashboard, which walks you through the features most servers want. Everything is also available from commands, using the `{prefix}` prefix."
         };
         eb.AddField("Set up in your browser",
             $"[Open the setup wizard]({setupUrl}) to configure greetings, moderation, logging and the rest without learning any commands.");
         eb.AddField("Prefer commands?",
-            $"1) `{px}cmds` lists the categories\n2) `{px}cmds mod` shows the commands in one\n3) `{px}h purge` explains a single command");
+            $"1) `{prefix}cmds` lists the categories\n2) `{prefix}cmds mod` shows the commands in one\n3) `{prefix}h purge` explains a single command");
         eb.AddField("Need a hand?",
             "Support Server: https://discord.gg/mewdeko");
         eb.WithThumbnailUrl(
@@ -767,21 +794,43 @@ public class HelpService : INService, IReadyExecutor
         if (bss.Data.ShowInviteButton)
             cb.WithButton("Support Us!", style: ButtonStyle.Link, url: "https://ko-fi.com/Mewdeko");
 
-        var inviter = await ResolveInviter(guild).ConfigureAwait(false);
-        if (inviter is null)
+        return (eb.Build(), cb.Build());
+    }
+
+    private async Task PostJoinMessageInGuild(IGuild guild,
+        (Discord.Embed Embed, MessageComponent Components) message)
+    {
+        var socketGuild = client.GetGuild(guild.Id);
+        var botUser = socketGuild?.CurrentUser;
+        if (socketGuild is null || botUser is null)
         {
-            logger.LogDebug("Could not identify who invited the bot to {GuildId}, skipping the welcome message",
-                guild.Id);
+            logger.LogDebug("Guild {GuildId} is not cached, skipping the welcome message", guild.Id);
+            return;
+        }
+
+        var candidates = socketGuild.TextChannels.Select(channel =>
+        {
+            var permissions = botUser.GetPermissions(channel);
+            return new JoinMessageChannelCandidate(channel.Id, channel.Position,
+                permissions.ViewChannel && permissions.SendMessages && permissions.EmbedLinks);
+        });
+
+        var channelId = JoinMessageChannelPicker.Pick(socketGuild.SystemChannel?.Id, candidates);
+        if (channelId is null || socketGuild.GetTextChannel(channelId.Value) is not { } target)
+        {
+            logger.LogDebug("No channel in guild {GuildId} where the welcome message can be posted", guild.Id);
             return;
         }
 
         try
         {
-            await inviter.SendMessageAsync(embed: eb.Build(), components: cb.Build()).ConfigureAwait(false);
+            await target.SendMessageAsync(embed: message.Embed, components: message.Components,
+                allowedMentions: AllowedMentions.None).ConfigureAwait(false);
         }
-        catch (HttpException)
+        catch (HttpException ex)
         {
-            logger.LogDebug("Inviter {UserId} for guild {GuildId} has DMs closed", inviter.Id, guild.Id);
+            logger.LogDebug(ex, "Could not post the welcome message in {ChannelId} of guild {GuildId}", target.Id,
+                guild.Id);
         }
     }
 
@@ -872,17 +921,15 @@ public class HelpService : INService, IReadyExecutor
         if (potentialCommand is not null)
         {
             // Use cached commands instead of REST calls
-            var globalCommand =
-                cachedGlobalCommands?.FirstOrDefault(x => x.Name == potentialCommand.Module.SlashGroupName);
+            var slashPath = SlashCommandIdentityService.GetPath(potentialCommand);
+            var globalCommand = cachedGlobalCommands?.FirstOrDefault(x => x.Name == slashPath[0]);
             var guildCommands = await GetGuildCommandsAsync(guild.Id).ConfigureAwait(false);
-            var guildCommand = guildCommands?.FirstOrDefault(x => x.Name == potentialCommand.Module.SlashGroupName);
+            var guildCommand = guildCommands?.FirstOrDefault(x => x.Name == slashPath[0]);
 
             if (globalCommand is not null)
-                em.AddField("Slash Command",
-                    $"</{potentialCommand.Module.SlashGroupName} {potentialCommand.Name}:{globalCommand.Id}>");
+                em.AddField("Slash Command", $"</{string.Join(' ', slashPath)}:{globalCommand.Id}>");
             else if (guildCommand is not null)
-                em.AddField("Slash Command",
-                    $"</{potentialCommand.Module.SlashGroupName} {potentialCommand.Name}:{guildCommand.Id}>");
+                em.AddField("Slash Command", $"</{string.Join(' ', slashPath)}:{guildCommand.Id}>");
         }
 
         // Get command strings from YAML documentation

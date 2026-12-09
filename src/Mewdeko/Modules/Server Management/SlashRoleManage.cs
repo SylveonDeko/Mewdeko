@@ -11,19 +11,22 @@ using Mewdeko.Modules.Server_Management.Services;
 using Mewdeko.Services.Settings;
 using Swan;
 
-namespace Mewdeko.Modules.Server_Management;
+namespace Mewdeko.Modules.Administration;
 
+public partial class SlashRoles
+{
 /// <summary>
 ///     Slash commands for managing roles within a guild, including creation, deletion, synchronization, and mass user
 ///     assignment.
 /// </summary>
 /// <param name="config">The bot configuration settings.</param>
 /// <param name="muteService">The mute service used for timed role assignments.</param>
-[Group("rolemanage", "Create, delete, sync and mass assign roles")]
-public class SlashRoleManage(BotConfigService config, MuteService muteService)
+/// <param name="httpFactory">The http client factory used to download attachments.</param>
+[Group("manage", "Create, delete, sync and mass assign roles")]
+public class SlashRoleManage(BotConfigService config, MuteService muteService, IHttpClientFactory httpFactory)
     : MewdekoSlashModuleBase<RoleCommandsService>
 {
-    private const string JobsCommand = "`/rolemanage jobs`";
+    private const string JobsCommand = "`/roles manage jobs`";
 
     private async Task<bool> CanManageRole(IRole role)
     {
@@ -954,304 +957,283 @@ public class SlashRoleManage(BotConfigService config, MuteService muteService)
     }
 
     /// <summary>
-    ///     Commands for exporting and importing role membership lists.
+    ///     Exports a list of roles and their associated users to a text file.
     /// </summary>
-    /// <param name="config">The bot configuration settings.</param>
-    /// <param name="httpFactory">The http client factory used to download attachments.</param>
-    [Group("list", "Export and import role membership lists")]
-    public class RoleList(BotConfigService config, IHttpClientFactory httpFactory)
-        : MewdekoSlashSubmodule<RoleCommandsService>
+    [SlashCommand("list-export", "Exports every role and its members to a text file")]
+    [RequireContext(ContextType.Guild)]
+    [CheckPermissions]
+    [SlashUserPerm(GuildPermission.ManageRoles)]
+    [RequireBotPermission(GuildPermission.ManageRoles)]
+    public async Task ExportRoleList()
     {
-        private async Task<bool> JobLimitReached()
+        var roles = ctx.Guild.Roles.Where(x => !x.IsManaged && x.Id != ctx.Guild.Id).ToList();
+        if (roles.Count == 0)
         {
-            if (Service.Jobslist.Count < 5) return false;
-            await ErrorAsync(Strings.MassroleJobLimit(ctx.Guild.Id, JobsCommand)).ConfigureAwait(false);
-            return true;
+            await ErrorAsync(Strings.NoManageableRolesFound(ctx.Guild.Id)).ConfigureAwait(false);
+            return;
         }
 
-        private int NextJobId()
+        await DeferAsync().ConfigureAwait(false);
+        await ConfirmAsync(Strings.ExportingRoleUserList(ctx.Guild.Id, config.Data.LoadingEmote))
+            .ConfigureAwait(false);
+        var pair = new List<ExportedRoles>();
+        foreach (var i in roles.OrderByDescending(x => x.Position))
         {
-            return Service.Jobslist.Count == 0 ? 1 : Service.Jobslist.Max(x => x.JobId) + 1;
-        }
-
-        /// <summary>
-        ///     Exports a list of roles and their associated users to a text file.
-        /// </summary>
-        [SlashCommand("export", "Exports every role and its members to a text file")]
-        [RequireContext(ContextType.Guild)]
-        [CheckPermissions]
-        [SlashUserPerm(GuildPermission.ManageRoles)]
-        [RequireBotPermission(GuildPermission.ManageRoles)]
-        public async Task ExportRoleList()
-        {
-            var roles = ctx.Guild.Roles.Where(x => !x.IsManaged && x.Id != ctx.Guild.Id).ToList();
-            if (roles.Count == 0)
-            {
-                await ErrorAsync(Strings.NoManageableRolesFound(ctx.Guild.Id)).ConfigureAwait(false);
-                return;
-            }
-
-            await DeferAsync().ConfigureAwait(false);
-            await ConfirmAsync(Strings.ExportingRoleUserList(ctx.Guild.Id, config.Data.LoadingEmote))
-                .ConfigureAwait(false);
-            var pair = new List<ExportedRoles>();
-            foreach (var i in roles.OrderByDescending(x => x.Position))
-            {
-                var role = i as SocketRole;
-                if (role is not null && role.Members.Any())
-                    role.Members.ForEach(x => pair.Add(new ExportedRoles
-                    {
-                        RoleId = i.Id, UserId = x.Id, RoleName = i.Name
-                    }));
-                else
-                    pair.Add(new ExportedRoles
-                    {
-                        RoleId = i.Id, UserId = 0, RoleName = i.Name
-                    });
-            }
-
-            var toExport = string.Join("\n", pair.Select(x => $"{x.RoleId},{x.UserId},{x.RoleName}"));
-            var toSend = new MemoryStream(Encoding.UTF8.GetBytes(toExport));
-            await ctx.Interaction.FollowupWithFileAsync(toSend, "rolelist.txt").ConfigureAwait(false);
-            await toSend.DisposeAsync();
-        }
-
-        /// <summary>
-        ///     Imports roles and user associations from a text file, applying the specified roles to the listed users.
-        /// </summary>
-        /// <param name="file">The role list file exported earlier.</param>
-        /// <param name="newRoles">Whether new roles should be created based on the import data.</param>
-        [SlashCommand("import", "Imports a role list file and applies the roles")]
-        [RequireContext(ContextType.Guild)]
-        [CheckPermissions]
-        [SlashUserPerm(GuildPermission.ManageRoles)]
-        [RequireBotPermission(GuildPermission.ManageRoles)]
-        public async Task ImportRoleList([Summary("file", "The exported role list file")] IAttachment file,
-            [Summary("create-roles", "Create the roles from the file instead of matching ids")]
-            bool newRoles = false)
-        {
-            await DeferAsync().ConfigureAwait(false);
-            using var client = httpFactory.CreateClient();
-            var guildUsers = (await ctx.Guild.GetUsersAsync().ConfigureAwait(false)).ToList();
-            var roles = ctx.Guild.Roles.ToList();
-            var content = await client.GetStringAsync(file.Url).ConfigureAwait(false);
-            var lines = content.ToLines();
-            var toProcess = new List<KeyValuePair<IRole, IGuildUser>>();
-            var addedRoles = new List<ulong>();
-            if (!newRoles)
-                toProcess = (from i in lines
-                    select i.Split(",")
-                    into split
-                    let role = roles.FirstOrDefault(x => x.Id == Convert.ToUInt64(split[0]))
-                    where role is not null
-                    let user = guildUsers.FirstOrDefault(x => x.Id == Convert.ToUInt64(split[1]))
-                    where user is not null
-                    select new KeyValuePair<IRole, IGuildUser>(role, user)).ToList();
+            var role = i as SocketRole;
+            if (role is not null && role.Members.Any())
+                role.Members.ForEach(x => pair.Add(new ExportedRoles
+                {
+                    RoleId = i.Id, UserId = x.Id, RoleName = i.Name
+                }));
             else
-            {
-                foreach (var i in lines)
+                pair.Add(new ExportedRoles
                 {
-                    var split = i.Split(",");
-                    var roleId = Convert.ToUInt64(split[0]);
-                    IRole role;
-                    if (!addedRoles.Contains(roleId))
-                    {
-                        role = await ctx.Guild.CreateRoleAsync(split[2], null, null, false, null)
-                            .ConfigureAwait(false);
-                        roles.Add(role);
-                    }
-                    else
-                        role = roles.FirstOrDefault(x => x.Name == split[2]);
-
-                    addedRoles.Add(roleId);
-                    var user = guildUsers.FirstOrDefault(x => x.Id == Convert.ToUInt64(split[1]));
-                    if (user is not null && role is not null)
-                        toProcess.Add(new KeyValuePair<IRole, IGuildUser>(role, user));
-                }
-            }
-
-            if (toProcess.Count == 0)
-            {
-                await ErrorAsync(Strings.NoRolesUsersInFile(ctx.Guild.Id)).ConfigureAwait(false);
-                return;
-            }
-
-            if (await JobLimitReached().ConfigureAwait(false)) return;
-
-            for (var index = toProcess.Count - 1; index >= 0; index--)
-            {
-                var i = toProcess[index];
-                if (i.Value.RoleIds.Any() && i.Value.RoleIds.Contains(i.Key.Id))
-                    toProcess.RemoveAt(index);
-            }
-
-            if (toProcess.Count == 0)
-            {
-                await ErrorAsync(Strings.AllRolesAlreadyApplied(ctx.Guild.Id)).ConfigureAwait(false);
-                return;
-            }
-
-            var jobId = NextJobId();
-            var count = toProcess.Count;
-            var addedCount = 0;
-            await Service.AddToList(ctx.Guild, ctx.User as IGuildUser, jobId, count, "Importing User Roles", null)
-                .ConfigureAwait(false);
-            await ConfirmAsync(Strings.ImportingRoleList(ctx.Guild.Id, config.Data.LoadingEmote, count,
-                TimeSpan.FromSeconds(count).Humanize())).ConfigureAwait(false);
-            foreach (var i in toProcess)
-            {
-                try
-                {
-                    var e = Service.JobCheck(ctx.Guild, jobId).FirstOrDefault()?.StoppedOrNot;
-                    if (e == "Stopped")
-                    {
-                        await Service.RemoveJob(ctx.Guild, jobId).ConfigureAwait(false);
-                        await ctx.Channel.SendConfirmAsync(Strings.MassroleStopped(ctx.Guild.Id,
-                                Strings.ImportedRolesTarget(ctx.Guild.Id), addedCount.ToString("N0"),
-                                count.ToString("N0")))
-                            .ConfigureAwait(false);
-                        return;
-                    }
-
-                    await i.Value.AddRoleAsync(i.Key).ConfigureAwait(false);
-                    await Service.UpdateCount(ctx.Guild, jobId, addedCount).ConfigureAwait(false);
-                    addedCount++;
-                }
-                catch (HttpException)
-                {
-                }
-            }
-
-            await Service.RemoveJob(ctx.Guild, jobId).ConfigureAwait(false);
-            await ctx.Channel.SendConfirmAsync(Strings.AppliedRoleUserImports(ctx.Guild.Id, addedCount, count))
-                .ConfigureAwait(false);
+                    RoleId = i.Id, UserId = 0, RoleName = i.Name
+                });
         }
 
-        /// <summary>
-        ///     Adds a specified role to a list of users defined in an attached file, one username or id per line.
-        /// </summary>
-        /// <param name="role">The role to be added to the users listed in the file.</param>
-        /// <param name="file">A text file with one user id, username or nickname per line.</param>
-        [SlashCommand("add", "Adds a role to every user listed in a text file")]
-        [RequireContext(ContextType.Guild)]
-        [CheckPermissions]
-        [SlashUserPerm(GuildPermission.ManageRoles)]
-        [RequireBotPermission(GuildPermission.ManageRoles)]
-        public async Task AddRoleToList([Summary("role", "The role to add")] IRole role,
-            [Summary("file", "Text file with one user id or name per line")]
-            IAttachment file)
-        {
-            var runnerUser = (IGuildUser)ctx.User;
-            var currentUser = await ctx.Guild.GetUserAsync(ctx.Client.CurrentUser.Id).ConfigureAwait(false);
-            if (ctx.User.Id != ctx.Guild.OwnerId && runnerUser.GetRoles().Max(x => x.Position) <= role.Position)
-            {
-                await ErrorAsync(Strings.CannotManageRole(ctx.Guild.Id)).ConfigureAwait(false);
-                return;
-            }
-
-            if (currentUser.GetRoles().Max(x => x.Position) <= role.Position)
-            {
-                await ErrorAsync(Strings.BotCannotManageRole(ctx.Guild.Id)).ConfigureAwait(false);
-                return;
-            }
-
-            if (await JobLimitReached().ConfigureAwait(false)) return;
-
-            await DeferAsync().ConfigureAwait(false);
-            using var client = httpFactory.CreateClient();
-            var guildUsers = (await ctx.Guild.GetUsersAsync().ConfigureAwait(false)).ToList();
-            var actualUsers = new List<IGuildUser>();
-            var content = await client.GetStringAsync(file.Url).ConfigureAwait(false);
-            var fileUsers = content.ToLines();
-            var ulongIds = new List<ulong>();
-            var stringUsers = new List<string>();
-            foreach (var i in fileUsers)
-            {
-                if (ulong.TryParse(i, out var id))
-                    ulongIds.Add(id);
-                else
-                    stringUsers.Add(i);
-            }
-
-            foreach (var i in stringUsers)
-            {
-                var user = guildUsers.FirstOrDefault(x =>
-                    x.Username.Equals(i, StringComparison.OrdinalIgnoreCase) ||
-                    x.DisplayName.Equals(i, StringComparison.OrdinalIgnoreCase) ||
-                    x.Nickname != null && x.Nickname.Equals(i, StringComparison.OrdinalIgnoreCase));
-                if (user is null)
-                    continue;
-                actualUsers.Add(user);
-            }
-
-            foreach (var i in ulongIds)
-            {
-                var user = guildUsers.FirstOrDefault(x => x.Id == i);
-                if (user is null)
-                    continue;
-                actualUsers.Add(user);
-            }
-
-            actualUsers = actualUsers.Where(x => !x.GetRoles().Contains(role)).ToList();
-            var count = actualUsers.Count;
-            if (count == 0)
-            {
-                await ErrorAsync(Strings.AllUsersHaveRole(ctx.Guild.Id)).ConfigureAwait(false);
-                return;
-            }
-
-            var jobId = NextJobId();
-            await Service.AddToList(ctx.Guild, ctx.User as IGuildUser, jobId, count, "Adding to Users in List",
-                role).ConfigureAwait(false);
-            var count2 = 0;
-            await ConfirmAsync(Strings.MassroleAdding(ctx.Guild.Id, role.Mention, count,
-                TimeSpan.FromSeconds(count).Humanize())).ConfigureAwait(false);
-            foreach (var i in actualUsers)
-            {
-                try
-                {
-                    var e = Service.JobCheck(ctx.Guild, jobId).FirstOrDefault()?.StoppedOrNot;
-                    if (e == "Stopped")
-                    {
-                        await Service.RemoveJob(ctx.Guild, jobId).ConfigureAwait(false);
-                        await ctx.Channel.SendConfirmAsync(Strings.MassroleStopped(ctx.Guild.Id, role.Mention,
-                            count2.ToString("N0"), count.ToString("N0"))).ConfigureAwait(false);
-                        return;
-                    }
-
-                    await i.AddRoleAsync(role).ConfigureAwait(false);
-                    await Service.UpdateCount(ctx.Guild, jobId, count2).ConfigureAwait(false);
-                    count2++;
-                }
-                catch (HttpException)
-                {
-                }
-            }
-
-            await Service.RemoveJob(ctx.Guild, jobId).ConfigureAwait(false);
-            await ctx.Channel.SendConfirmAsync(Strings.AppliedRoleToUsers(ctx.Guild.Id, role.Mention, count2, count))
-                .ConfigureAwait(false);
-        }
-
-        /// <summary>
-        ///     Represents a structure to hold exported role information.
-        /// </summary>
-        public record ExportedRoles
-        {
-            /// <summary>
-            ///     Gets or sets the unique identifier for the role.
-            /// </summary>
-            public ulong RoleId { get; set; }
-
-            /// <summary>
-            ///     Gets or sets the unique identifier for the user.
-            /// </summary>
-            public ulong UserId { get; set; }
-
-            /// <summary>
-            ///     Gets or sets the name of the role.
-            /// </summary>
-            public string RoleName { get; set; }
-        }
+        var toExport = string.Join("\n", pair.Select(x => $"{x.RoleId},{x.UserId},{x.RoleName}"));
+        var toSend = new MemoryStream(Encoding.UTF8.GetBytes(toExport));
+        await ctx.Interaction.FollowupWithFileAsync(toSend, "rolelist.txt").ConfigureAwait(false);
+        await toSend.DisposeAsync();
     }
+
+    /// <summary>
+    ///     Imports roles and user associations from a text file, applying the specified roles to the listed users.
+    /// </summary>
+    /// <param name="file">The role list file exported earlier.</param>
+    /// <param name="newRoles">Whether new roles should be created based on the import data.</param>
+    [SlashCommand("list-import", "Imports a role list file and applies the roles")]
+    [RequireContext(ContextType.Guild)]
+    [CheckPermissions]
+    [SlashUserPerm(GuildPermission.ManageRoles)]
+    [RequireBotPermission(GuildPermission.ManageRoles)]
+    public async Task ImportRoleList([Summary("file", "The exported role list file")] IAttachment file,
+        [Summary("create-roles", "Create the roles from the file instead of matching ids")]
+        bool newRoles = false)
+    {
+        await DeferAsync().ConfigureAwait(false);
+        using var client = httpFactory.CreateClient();
+        var guildUsers = (await ctx.Guild.GetUsersAsync().ConfigureAwait(false)).ToList();
+        var roles = ctx.Guild.Roles.ToList();
+        var content = await client.GetStringAsync(file.Url).ConfigureAwait(false);
+        var lines = content.ToLines();
+        var toProcess = new List<KeyValuePair<IRole, IGuildUser>>();
+        var addedRoles = new List<ulong>();
+        if (!newRoles)
+            toProcess = (from i in lines
+                select i.Split(",")
+                into split
+                let role = roles.FirstOrDefault(x => x.Id == Convert.ToUInt64(split[0]))
+                where role is not null
+                let user = guildUsers.FirstOrDefault(x => x.Id == Convert.ToUInt64(split[1]))
+                where user is not null
+                select new KeyValuePair<IRole, IGuildUser>(role, user)).ToList();
+        else
+        {
+            foreach (var i in lines)
+            {
+                var split = i.Split(",");
+                var roleId = Convert.ToUInt64(split[0]);
+                IRole role;
+                if (!addedRoles.Contains(roleId))
+                {
+                    role = await ctx.Guild.CreateRoleAsync(split[2], null, null, false, null)
+                        .ConfigureAwait(false);
+                    roles.Add(role);
+                }
+                else
+                    role = roles.FirstOrDefault(x => x.Name == split[2]);
+
+                addedRoles.Add(roleId);
+                var user = guildUsers.FirstOrDefault(x => x.Id == Convert.ToUInt64(split[1]));
+                if (user is not null && role is not null)
+                    toProcess.Add(new KeyValuePair<IRole, IGuildUser>(role, user));
+            }
+        }
+
+        if (toProcess.Count == 0)
+        {
+            await ErrorAsync(Strings.NoRolesUsersInFile(ctx.Guild.Id)).ConfigureAwait(false);
+            return;
+        }
+
+        if (await JobLimitReached().ConfigureAwait(false)) return;
+
+        for (var index = toProcess.Count - 1; index >= 0; index--)
+        {
+            var i = toProcess[index];
+            if (i.Value.RoleIds.Any() && i.Value.RoleIds.Contains(i.Key.Id))
+                toProcess.RemoveAt(index);
+        }
+
+        if (toProcess.Count == 0)
+        {
+            await ErrorAsync(Strings.AllRolesAlreadyApplied(ctx.Guild.Id)).ConfigureAwait(false);
+            return;
+        }
+
+        var jobId = NextJobId();
+        var count = toProcess.Count;
+        var addedCount = 0;
+        await Service.AddToList(ctx.Guild, ctx.User as IGuildUser, jobId, count, "Importing User Roles", null)
+            .ConfigureAwait(false);
+        await ConfirmAsync(Strings.ImportingRoleList(ctx.Guild.Id, config.Data.LoadingEmote, count,
+            TimeSpan.FromSeconds(count).Humanize())).ConfigureAwait(false);
+        foreach (var i in toProcess)
+        {
+            try
+            {
+                var e = Service.JobCheck(ctx.Guild, jobId).FirstOrDefault()?.StoppedOrNot;
+                if (e == "Stopped")
+                {
+                    await Service.RemoveJob(ctx.Guild, jobId).ConfigureAwait(false);
+                    await ctx.Channel.SendConfirmAsync(Strings.MassroleStopped(ctx.Guild.Id,
+                            Strings.ImportedRolesTarget(ctx.Guild.Id), addedCount.ToString("N0"),
+                            count.ToString("N0")))
+                        .ConfigureAwait(false);
+                    return;
+                }
+
+                await i.Value.AddRoleAsync(i.Key).ConfigureAwait(false);
+                await Service.UpdateCount(ctx.Guild, jobId, addedCount).ConfigureAwait(false);
+                addedCount++;
+            }
+            catch (HttpException)
+            {
+            }
+        }
+
+        await Service.RemoveJob(ctx.Guild, jobId).ConfigureAwait(false);
+        await ctx.Channel.SendConfirmAsync(Strings.AppliedRoleUserImports(ctx.Guild.Id, addedCount, count))
+            .ConfigureAwait(false);
+    }
+
+    /// <summary>
+    ///     Adds a specified role to a list of users defined in an attached file, one username or id per line.
+    /// </summary>
+    /// <param name="role">The role to be added to the users listed in the file.</param>
+    /// <param name="file">A text file with one user id, username or nickname per line.</param>
+    [SlashCommand("list-add", "Adds a role to every user listed in a text file")]
+    [RequireContext(ContextType.Guild)]
+    [CheckPermissions]
+    [SlashUserPerm(GuildPermission.ManageRoles)]
+    [RequireBotPermission(GuildPermission.ManageRoles)]
+    public async Task AddRoleToList([Summary("role", "The role to add")] IRole role,
+        [Summary("file", "Text file with one user id or name per line")]
+        IAttachment file)
+    {
+        var runnerUser = (IGuildUser)ctx.User;
+        var currentUser = await ctx.Guild.GetUserAsync(ctx.Client.CurrentUser.Id).ConfigureAwait(false);
+        if (ctx.User.Id != ctx.Guild.OwnerId && runnerUser.GetRoles().Max(x => x.Position) <= role.Position)
+        {
+            await ErrorAsync(Strings.CannotManageRole(ctx.Guild.Id)).ConfigureAwait(false);
+            return;
+        }
+
+        if (currentUser.GetRoles().Max(x => x.Position) <= role.Position)
+        {
+            await ErrorAsync(Strings.BotCannotManageRole(ctx.Guild.Id)).ConfigureAwait(false);
+            return;
+        }
+
+        if (await JobLimitReached().ConfigureAwait(false)) return;
+
+        await DeferAsync().ConfigureAwait(false);
+        using var client = httpFactory.CreateClient();
+        var guildUsers = (await ctx.Guild.GetUsersAsync().ConfigureAwait(false)).ToList();
+        var actualUsers = new List<IGuildUser>();
+        var content = await client.GetStringAsync(file.Url).ConfigureAwait(false);
+        var fileUsers = content.ToLines();
+        var ulongIds = new List<ulong>();
+        var stringUsers = new List<string>();
+        foreach (var i in fileUsers)
+        {
+            if (ulong.TryParse(i, out var id))
+                ulongIds.Add(id);
+            else
+                stringUsers.Add(i);
+        }
+
+        foreach (var i in stringUsers)
+        {
+            var user = guildUsers.FirstOrDefault(x =>
+                x.Username.Equals(i, StringComparison.OrdinalIgnoreCase) ||
+                x.DisplayName.Equals(i, StringComparison.OrdinalIgnoreCase) ||
+                x.Nickname != null && x.Nickname.Equals(i, StringComparison.OrdinalIgnoreCase));
+            if (user is null)
+                continue;
+            actualUsers.Add(user);
+        }
+
+        foreach (var i in ulongIds)
+        {
+            var user = guildUsers.FirstOrDefault(x => x.Id == i);
+            if (user is null)
+                continue;
+            actualUsers.Add(user);
+        }
+
+        actualUsers = actualUsers.Where(x => !x.GetRoles().Contains(role)).ToList();
+        var count = actualUsers.Count;
+        if (count == 0)
+        {
+            await ErrorAsync(Strings.AllUsersHaveRole(ctx.Guild.Id)).ConfigureAwait(false);
+            return;
+        }
+
+        var jobId = NextJobId();
+        await Service.AddToList(ctx.Guild, ctx.User as IGuildUser, jobId, count, "Adding to Users in List",
+            role).ConfigureAwait(false);
+        var count2 = 0;
+        await ConfirmAsync(Strings.MassroleAdding(ctx.Guild.Id, role.Mention, count,
+            TimeSpan.FromSeconds(count).Humanize())).ConfigureAwait(false);
+        foreach (var i in actualUsers)
+        {
+            try
+            {
+                var e = Service.JobCheck(ctx.Guild, jobId).FirstOrDefault()?.StoppedOrNot;
+                if (e == "Stopped")
+                {
+                    await Service.RemoveJob(ctx.Guild, jobId).ConfigureAwait(false);
+                    await ctx.Channel.SendConfirmAsync(Strings.MassroleStopped(ctx.Guild.Id, role.Mention,
+                        count2.ToString("N0"), count.ToString("N0"))).ConfigureAwait(false);
+                    return;
+                }
+
+                await i.AddRoleAsync(role).ConfigureAwait(false);
+                await Service.UpdateCount(ctx.Guild, jobId, count2).ConfigureAwait(false);
+                count2++;
+            }
+            catch (HttpException)
+            {
+            }
+        }
+
+        await Service.RemoveJob(ctx.Guild, jobId).ConfigureAwait(false);
+        await ctx.Channel.SendConfirmAsync(Strings.AppliedRoleToUsers(ctx.Guild.Id, role.Mention, count2, count))
+            .ConfigureAwait(false);
+    }
+
+    /// <summary>
+    ///     Represents a structure to hold exported role information.
+    /// </summary>
+    public record ExportedRoles
+    {
+        /// <summary>
+        ///     Gets or sets the unique identifier for the role.
+        /// </summary>
+        public ulong RoleId { get; set; }
+
+        /// <summary>
+        ///     Gets or sets the unique identifier for the user.
+        /// </summary>
+        public ulong UserId { get; set; }
+
+        /// <summary>
+        ///     Gets or sets the name of the role.
+        /// </summary>
+        public string RoleName { get; set; }
+    }
+}
 }

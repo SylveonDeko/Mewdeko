@@ -103,12 +103,71 @@ public class RoleCommandsService : INService
         }
     }
 
-    private async Task HandleExclusiveRole(
-        SocketGuildUser user,
-        Cacheable<IUserMessage, ulong> msg,
-        ReactionRoleMessage conf,
-        ReactionRole currentRole,
-        SocketReaction reaction)
+    /// <summary>
+    ///     Gives a member the role of a reaction role, the way reacting would. On an exclusive message the member's
+    ///     other roles from that message are taken first.
+    /// </summary>
+    /// <param name="user">The member.</param>
+    /// <param name="conf">The reaction role message.</param>
+    /// <param name="reactionRole">The reaction role to give.</param>
+    /// <returns>Whether the role was given.</returns>
+    public async Task<bool> GrantReactionRoleAsync(SocketGuildUser user, ReactionRoleMessage conf,
+        ReactionRole reactionRole)
+    {
+        var role = user.Guild.GetRole(reactionRole.RoleId);
+        if (role is null)
+            return false;
+
+        if (conf.Exclusive)
+            await RemoveExclusiveSiblingsAsync(user, conf, reactionRole).ConfigureAwait(false);
+
+        if (user.Roles.Any(r => r.Id == role.Id))
+            return true;
+
+        try
+        {
+            await user.AddRoleAsync(role).ConfigureAwait(false);
+            return true;
+        }
+        catch (Exception ex)
+        {
+            logger.LogWarning(ex, "Could not give reaction role {RoleId} to {UserId}", role.Id, user.Id);
+            return false;
+        }
+    }
+
+    /// <summary>
+    ///     Takes a reaction role from a member, the way removing the reaction would. Exclusive messages keep their
+    ///     roles when a reaction is removed, so nothing is taken from them.
+    /// </summary>
+    /// <param name="user">The member.</param>
+    /// <param name="conf">The reaction role message.</param>
+    /// <param name="reactionRole">The reaction role to take.</param>
+    /// <returns>Whether the role was taken.</returns>
+    public async Task<bool> RemoveReactionRoleAsync(SocketGuildUser user, ReactionRoleMessage conf,
+        ReactionRole reactionRole)
+    {
+        var role = user.Guild.GetRole(reactionRole.RoleId);
+        if (role is null || conf.Exclusive)
+            return false;
+
+        if (user.Roles.All(r => r.Id != role.Id))
+            return true;
+
+        try
+        {
+            await user.RemoveRoleAsync(role).ConfigureAwait(false);
+            return true;
+        }
+        catch (Exception ex)
+        {
+            logger.LogWarning(ex, "Could not remove reaction role {RoleId} from {UserId}", role.Id, user.Id);
+            return false;
+        }
+    }
+
+    private async Task RemoveExclusiveSiblingsAsync(SocketGuildUser user, ReactionRoleMessage conf,
+        ReactionRole currentRole)
     {
         var roleIdsToRemove = conf.ReactionRoles
             .Where(x => x.RoleId != currentRole.RoleId)
@@ -127,6 +186,16 @@ public class RoleCommandsService : INService
                 logger.LogWarning(ex, "Error removing exclusive roles from user {UserId}", user.Id);
             }
         }
+    }
+
+    private async Task HandleExclusiveRole(
+        SocketGuildUser user,
+        Cacheable<IUserMessage, ulong> msg,
+        ReactionRoleMessage conf,
+        ReactionRole currentRole,
+        SocketReaction reaction)
+    {
+        await RemoveExclusiveSiblingsAsync(user, conf, currentRole).ConfigureAwait(false);
 
         try
         {
