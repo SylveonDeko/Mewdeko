@@ -301,9 +301,9 @@ public class MultiGreetService : INService
 
         try
         {
-            if (greet.WebhookUrl != null)
+            using var webhook = await OpenWebhook(greet, user);
+            if (webhook != null)
             {
-                var webhook = new DiscordWebhookClient(greet.WebhookUrl);
                 var msgId = await SendSmartEmbedWebhookMessage(webhook, content, greet, user);
                 if (greet.DeleteTime > 0 && msgId != 0)
                 {
@@ -327,6 +327,28 @@ public class MultiGreetService : INService
                 await MultiGreetDisable(greet, true);
                 logger.LogInformation($"MultiGreet disabled in {user.Guild} due to {ex.DiscordCode}.");
             }
+        }
+    }
+
+    private async Task<DiscordWebhookClient?> OpenWebhook(MultiGreet greet, IGuildUser user)
+    {
+        if (string.IsNullOrWhiteSpace(greet.WebhookUrl))
+            return null;
+
+        try
+        {
+            return new DiscordWebhookClient(greet.WebhookUrl);
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or ArgumentException or HttpException
+                                   {
+                                       DiscordCode: DiscordErrorCode.UnknownWebhook
+                                       or DiscordErrorCode.InvalidWebhookToken
+                                   })
+        {
+            await UpdateMultiGreet(greet, mg => mg.WebhookUrl = null);
+            logger.LogInformation("MultiGreet {GreetId} in {Guild} lost its webhook and now sends as the bot",
+                greet.Id, user.Guild);
+            return null;
         }
     }
 

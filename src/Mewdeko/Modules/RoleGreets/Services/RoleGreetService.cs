@@ -236,9 +236,9 @@ public class RoleGreetService : INService
 
         try
         {
-            if (greet.WebhookUrl != null)
+            using var webhook = await OpenWebhook(greet, user);
+            if (webhook != null)
             {
-                var webhook = new DiscordWebhookClient(greet.WebhookUrl);
                 var msgId = await SendSmartEmbedWebhookMessage(webhook, content, greet, user);
                 if (greet.DeleteTime > 0 && msgId != 0)
                 {
@@ -259,6 +259,30 @@ public class RoleGreetService : INService
                 await RoleGreetDisable(greet, true);
                 logger.LogInformation($"RoleGreet disabled in {user.Guild} due to {ex.DiscordCode}.");
             }
+        }
+    }
+
+    private async Task<DiscordWebhookClient?> OpenWebhook(RoleGreet greet, SocketGuildUser user)
+    {
+        if (string.IsNullOrWhiteSpace(greet.WebhookUrl))
+            return null;
+
+        try
+        {
+            return new DiscordWebhookClient(greet.WebhookUrl);
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or ArgumentException or HttpException
+                                   {
+                                       DiscordCode: DiscordErrorCode.UnknownWebhook
+                                       or DiscordErrorCode.InvalidWebhookToken
+                                   })
+        {
+            await using var db = await dbFactory.CreateConnectionAsync();
+            greet.WebhookUrl = null;
+            await db.UpdateAsync(greet);
+            logger.LogInformation("RoleGreet {GreetId} in {Guild} lost its webhook and now sends as the bot",
+                greet.Id, user.Guild);
+            return null;
         }
     }
 
