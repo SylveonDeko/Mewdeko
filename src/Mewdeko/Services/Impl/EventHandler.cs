@@ -146,6 +146,7 @@ public sealed class EventHandler : IDisposable
             case "StageStarted":
             case "SubscriptionCreated":
             case "ThreadCreated":
+            case "ThreadDeleted":
             case "ThreadMemberJoined":
             case "ThreadMemberLeft":
             case "UserCommandExecuted":
@@ -542,23 +543,6 @@ public sealed class EventHandler : IDisposable
                         case Func<Cacheable<SocketSubscription, ulong>, SocketSubscription, Task>
                             subscriptionUpdatedFunc:
                             await subscriptionUpdatedFunc(subscriptionUpdatedArgs.Item1, subscriptionUpdatedArgs.Item2);
-                            break;
-                    }
-                }
-
-                break;
-
-            case "ThreadDeleted":
-                if (args is ValueTuple<Cacheable<SocketThreadChannel, ulong>, SocketThreadChannel?> threadDeletedArgs)
-                {
-                    switch (handler)
-                    {
-                        case AsyncEventHandler<Cacheable<SocketThreadChannel, ulong>, SocketThreadChannel?>
-                            threadDeletedHandler:
-                            await threadDeletedHandler(threadDeletedArgs.Item1, threadDeletedArgs.Item2);
-                            break;
-                        case Func<Cacheable<SocketThreadChannel, ulong>, SocketThreadChannel?, Task> threadDeletedFunc:
-                            await threadDeletedFunc(threadDeletedArgs.Item1, threadDeletedArgs.Item2);
                             break;
                     }
                 }

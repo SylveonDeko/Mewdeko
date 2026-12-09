@@ -1,8 +1,10 @@
 ﻿using System.IO;
 using System.Net.Http;
 using System.Net.Http.Headers;
+using System.Runtime.CompilerServices;
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using System.Threading;
 using DataModel;
 using Serilog;
@@ -14,10 +16,8 @@ namespace Mewdeko.Modules.Utility.Services.Impl;
 /// </summary>
 public class ClaudeClient : IAiClient
 {
-    private static readonly string[] item = new[]
-    {
-        "user_query"
-    };
+    private const int MaxOutputTokens = 4096;
+    private const string MessagesUrl = "https://api.anthropic.com/v1/messages";
 
     private readonly IHttpClientFactory httpClientFactory;
 
@@ -43,201 +43,129 @@ public class ClaudeClient : IAiClient
     /// <param name="apiKey">The API key for authentication.</param>
     /// <param name="cancellationToken">Optional token to cancel the operation.</param>
     /// <returns>A stream containing the raw JSON responses from the Claude API.</returns>
-    public async Task<IAsyncEnumerable<string>> StreamResponseAsync(IEnumerable<AiMessage> messages, string model,
+    public Task<IAsyncEnumerable<string>> StreamResponseAsync(IEnumerable<AiMessage> messages, string model,
         string apiKey, CancellationToken cancellationToken = default)
     {
-        return await StreamResponseAsync(messages, model, apiKey, false, cancellationToken);
+        var history = messages.ToList();
+        return StreamTurnAsync(model, apiKey, SystemPrompt(history), ToRequestMessages(history), new JsonArray(),
+            cancellationToken);
     }
 
     /// <summary>
-    ///     Streams a response from the Claude AI model with optional web search capability.
+    ///     Streams one response for a conversation that may hold tool calls and tool results.
     /// </summary>
-    /// <param name="messages">The conversation history.</param>
     /// <param name="model">The model identifier to use.</param>
     /// <param name="apiKey">The API key for authentication.</param>
-    /// <param name="enableWebSearch">Whether to enable web search tool.</param>
+    /// <param name="system">The system prompt, if any.</param>
+    /// <param name="messages">The conversation in Messages API form.</param>
+    /// <param name="tools">The tools Claude may call.</param>
     /// <param name="cancellationToken">Optional token to cancel the operation.</param>
-    /// <returns>A stream containing the raw JSON responses from the Claude API.</returns>
-    public async Task<IAsyncEnumerable<string>> StreamResponseAsync(IEnumerable<AiMessage> messages, string model,
-        string apiKey, bool enableWebSearch, CancellationToken cancellationToken = default)
+    /// <returns>The data of each stream event.</returns>
+    public async Task<IAsyncEnumerable<string>> StreamTurnAsync(string model, string apiKey, string? system,
+        JsonArray messages, JsonArray tools, CancellationToken cancellationToken = default)
     {
-        return await StreamResponseAsync(messages, model, apiKey, enableWebSearch, false, 0, cancellationToken);
+        var body = new JsonObject
+        {
+            ["model"] = model,
+            ["max_tokens"] = MaxOutputTokens,
+            ["messages"] = messages.DeepClone(),
+            ["stream"] = true
+        };
+
+        if (!string.IsNullOrWhiteSpace(system))
+            body["system"] = system;
+        if (tools.Count > 0)
+            body["tools"] = tools.DeepClone();
+
+        var request = new HttpRequestMessage(HttpMethod.Post, MessagesUrl)
+        {
+            Content = new StringContent(body.ToJsonString(), Encoding.UTF8, "application/json")
+        };
+        request.Headers.Add("x-api-key", apiKey);
+        request.Headers.Add("anthropic-version", "2023-06-01");
+        request.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("text/event-stream"));
+
+        var response = await httpClientFactory.CreateClient()
+            .SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellationToken);
+
+        if (response.IsSuccessStatusCode)
+            return ReadEventsAsync(response, cancellationToken);
+
+        using (response)
+        {
+            var error = await response.Content.ReadAsStringAsync(cancellationToken);
+            Log.Error("Claude API error {Status}: {Error}", response.StatusCode, error);
+            throw new HttpRequestException(ErrorMessage(error) ?? $"Claude answered {(int)response.StatusCode}.");
+        }
     }
 
     /// <summary>
-    ///     Streams a response from the Claude AI model with optional tools.
+    ///     Gets the system prompt stored in a conversation history.
     /// </summary>
     /// <param name="messages">The conversation history.</param>
-    /// <param name="model">The model identifier to use.</param>
-    /// <param name="apiKey">The API key for authentication.</param>
-    /// <param name="enableWebSearch">Whether to enable web search tool.</param>
-    /// <param name="enableUserInfo">Whether to enable user information tool.</param>
-    /// <param name="guildId">Guild ID for user information context.</param>
-    /// <param name="cancellationToken">Optional token to cancel the operation.</param>
-    /// <returns>A stream containing the raw JSON responses from the Claude API.</returns>
-    public async Task<IAsyncEnumerable<string>> StreamResponseAsync(IEnumerable<AiMessage> messages, string model,
-        string apiKey, bool enableWebSearch, bool enableUserInfo, ulong guildId,
-        CancellationToken cancellationToken = default)
+    public static string? SystemPrompt(IEnumerable<AiMessage> messages)
+    {
+        return messages.FirstOrDefault(m => m.Role == "system")?.Content;
+    }
+
+    /// <summary>
+    ///     Converts a stored conversation history to Messages API form.
+    /// </summary>
+    /// <param name="messages">The conversation history.</param>
+    public static JsonArray ToRequestMessages(IEnumerable<AiMessage> messages)
+    {
+        var result = new JsonArray();
+        foreach (var message in messages.Where(m => m.Role != "system" && !string.IsNullOrWhiteSpace(m.Content)))
+            result.Add(new JsonObject
+            {
+                ["role"] = message.Role, ["content"] = message.Content
+            });
+        return result;
+    }
+
+    /// <summary>
+    ///     Builds the user message that answers the tool calls of a response.
+    /// </summary>
+    /// <param name="results">Each call ID with its result text and whether the call failed.</param>
+    public static JsonObject ToolResultMessage(IEnumerable<(string CallId, string Content, bool IsError)> results)
+    {
+        var content = new JsonArray();
+        foreach (var (callId, text, isError) in results)
+            content.Add(new JsonObject
+            {
+                ["type"] = "tool_result", ["tool_use_id"] = callId, ["content"] = text, ["is_error"] = isError
+            });
+
+        return new JsonObject
+        {
+            ["role"] = "user", ["content"] = content
+        };
+    }
+
+    private static async IAsyncEnumerable<string> ReadEventsAsync(HttpResponseMessage response,
+        [EnumeratorCancellation] CancellationToken cancellationToken)
+    {
+        using (response)
+        {
+            await using var stream = await response.Content.ReadAsStreamAsync(cancellationToken);
+            using var reader = new StreamReader(stream);
+            while (await reader.ReadLineAsync(cancellationToken) is { } line)
+            {
+                if (line.StartsWith("data: ", StringComparison.Ordinal))
+                    yield return line["data: ".Length..];
+            }
+        }
+    }
+
+    private static string? ErrorMessage(string body)
     {
         try
         {
-            var httpClient = httpClientFactory.CreateClient();
-            httpClient.DefaultRequestHeaders.Add("x-api-key", apiKey);
-            httpClient.DefaultRequestHeaders.Add("anthropic-version", "2023-06-01");
-            httpClient.DefaultRequestHeaders.Accept.Add(new MediaTypeWithQualityHeaderValue("text/event-stream"));
-
-            // Extract system message and prepare for API
-            var systemMessage = messages.FirstOrDefault(m => m.Role == "system")?.Content;
-            var filteredMessages = messages.Where(m => m.Role != "system").ToList();
-
-            // Prepare the request body
-            var requestBody = new Dictionary<string, object>
-            {
-                ["model"] = model,
-                ["max_tokens"] = 1024,
-                ["messages"] = filteredMessages.Select(m => new
-                {
-                    role = m.Role, content = m.Content
-                }).ToArray(),
-                ["stream"] = true
-            };
-
-            if (!string.IsNullOrWhiteSpace(systemMessage))
-            {
-                requestBody["system"] = systemMessage;
-            }
-
-            // Add tools if enabled
-            var tools = new List<Dictionary<string, object>>();
-
-            if (enableWebSearch)
-            {
-                tools.Add(new Dictionary<string, object>
-                {
-                    ["type"] = "web_search_20250305", ["name"] = "web_search", ["max_uses"] = 5
-                });
-            }
-
-            if (enableUserInfo)
-            {
-                tools.Add(new Dictionary<string, object>
-                {
-                    ["name"] = "get_user_info",
-                    ["description"] =
-                        "Get detailed information about a Discord user in this guild, including XP stats, profile, warnings, and activity",
-                    ["input_schema"] = new Dictionary<string, object>
-                    {
-                        ["type"] = "object",
-                        ["properties"] = new Dictionary<string, object>
-                        {
-                            ["user_query"] = new Dictionary<string, object>
-                            {
-                                ["type"] = "string",
-                                ["description"] = "User ID, username, display name, or @mention to look up"
-                            }
-                        },
-                        ["required"] = item
-                    }
-                });
-            }
-
-            if (tools.Any())
-            {
-                requestBody["tools"] = tools.ToArray();
-            }
-
-            var jsonRequest = JsonSerializer.Serialize(requestBody);
-            Log.Information(
-                $"Claude request using model: {model}, message count: {filteredMessages.Count}, request size: {Encoding.UTF8.GetByteCount(jsonRequest)} bytes");
-
-            var content = new StringContent(
-                jsonRequest,
-                Encoding.UTF8,
-                "application/json");
-
-            // Create and send the request
-            var request = new HttpRequestMessage(HttpMethod.Post, "https://api.anthropic.com/v1/messages")
-            {
-                Content = content
-            };
-
-            var response = await httpClient.SendAsync(
-                request,
-                HttpCompletionOption.ResponseHeadersRead,
-                cancellationToken);
-
-            if (!response.IsSuccessStatusCode)
-            {
-                var errorResponse = await response.Content.ReadAsStringAsync(cancellationToken);
-                Log.Error($"Claude API error: {response.StatusCode} - {errorResponse}");
-                throw new HttpRequestException($"Claude API error: {response.StatusCode} - {errorResponse}");
-            }
-
-            var stream = await response.Content.ReadAsStreamAsync(cancellationToken);
-
-            // Create a channel to stream the responses
-            var channel = Channel.CreateUnbounded<string>();
-
-            // Process the stream in a separate task
-            _ = Task.Run(async () =>
-            {
-                try
-                {
-                    using var reader = new StreamReader(stream);
-                    string eventType = null;
-                    string data = null;
-
-                    while (!cancellationToken.IsCancellationRequested)
-                    {
-                        var line = await reader.ReadLineAsync(cancellationToken);
-                        if (line is null)
-                            break;
-                        if (string.IsNullOrEmpty(line))
-                        {
-                            // Empty line marks the end of an event
-                            if (!string.IsNullOrEmpty(data))
-                            {
-                                // Send complete event data to channel
-                                await channel.Writer.WriteAsync(data, cancellationToken);
-
-                                // Log event for debugging
-                                Log.Information($"Claude event: {eventType} with data length: {data?.Length ?? 0}");
-
-                                // Reset for next event
-                                eventType = null;
-                                data = null;
-                            }
-
-                            continue;
-                        }
-
-                        if (line.StartsWith("event: "))
-                        {
-                            eventType = line["event: ".Length..];
-                        }
-                        else if (line.StartsWith("data: "))
-                        {
-                            data = line["data: ".Length..];
-                        }
-                    }
-                }
-                catch (Exception ex)
-                {
-                    Log.Error(ex, "Error processing Claude stream");
-                }
-                finally
-                {
-                    channel.Writer.Complete();
-                }
-            }, cancellationToken);
-
-            // Return the channel reader as an IAsyncEnumerable
-            return channel.Reader.ReadAllAsync(cancellationToken);
+            return (string?)JsonNode.Parse(body)?["error"]?["message"];
         }
-        catch (Exception ex)
+        catch (JsonException)
         {
-            Log.Error(ex, "An error occurred while streaming messages from Claude.");
-            throw;
+            return null;
         }
     }
 }

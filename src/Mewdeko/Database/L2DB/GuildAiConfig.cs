@@ -30,5 +30,8 @@ namespace DataModel
 		[Column("WebhookUrl"                                                                                    )] public string?   WebhookUrl   { get; set; } // text
 		[Column("WebSearchEnabled"                                                                              )] public bool      WebSearchEnabled { get; set; } // boolean
 		[Column("HideWebSearchMessages"                                                                         )] public bool      HideWebSearchMessages { get; set; } = true; // boolean
+		[Column("SearchChannelIds"   , CanBeNull = false                                                             )] public string    SearchChannelIds { get; set; } = ""; // text
+		[Column("KnowledgeSites"     , CanBeNull = false                                                             )] public string    KnowledgeSites { get; set; } = ""; // text
+		[Column("TranscriptChannelId"                                                                               )] public ulong     TranscriptChannelId { get; set; } // numeric(20,0)
 	}
 }

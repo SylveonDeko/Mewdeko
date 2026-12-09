@@ -44,6 +44,8 @@ public class AiService : INService
         Claude
     }
 
+    private const int MaxToolRounds = 6;
+
     private readonly AiClientFactory aiClientFactory;
     private readonly BotConfig botConfig;
     private readonly DiscordShardedClient client;
@@ -53,14 +55,8 @@ public class AiService : INService
     private readonly ILogger<AiService> logger;
     private readonly ConcurrentDictionary<AiProvider, List<AiModel>> modelCache;
     private readonly TimeSpan modelCacheExpiry = TimeSpan.FromHours(24);
-    private readonly IServiceProvider serviceProvider;
     private readonly GeneratedBotStrings strings;
-    private string currentToolId;
-    private string currentToolInput = "";
-
-    // Tool use tracking
-    private string currentToolName;
-    private bool isCollectingToolInput;
+    private readonly AiSupportToolService supportTools;
     private DateTime lastModelUpdate = DateTime.MinValue;
 
     /// <summary>
@@ -73,19 +69,19 @@ public class AiService : INService
     /// <param name="handler">The handler parameter.</param>
     /// <param name="client">The Discord client instance.</param>
     /// <param name="logger">The logger instance for structured logging.</param>
-    /// <param name="serviceProvider">The service provider for dependency injection.</param>
     /// <param name="collector">The analytics collector.</param>
+    /// <param name="supportTools">The lookups Claude can make while answering.</param>
     public AiService(IDataConnectionFactory dbFactory, IHttpClientFactory httpFactory,
         GeneratedBotStrings strings, BotConfig config, EventHandler handler, DiscordShardedClient client,
-        ILogger<AiService> logger, IServiceProvider serviceProvider, IAnalyticsCollector collector)
+        ILogger<AiService> logger, IAnalyticsCollector collector, AiSupportToolService supportTools)
     {
+        this.supportTools = supportTools;
         this.dbFactory = dbFactory;
         this.httpFactory = httpFactory;
         this.strings = strings;
         botConfig = config;
         this.client = client;
         this.logger = logger;
-        this.serviceProvider = serviceProvider;
         this.collector = collector;
         aiClientFactory = new AiClientFactory(httpFactory);
         handler.Subscribe("MessageReceived", "AiService", HandleMessage);
@@ -382,76 +378,13 @@ public class AiService : INService
             initialTemplate = config.CustomEmbed;
         }
 
-        var timeout = DateTime.UtcNow.AddMinutes(1); // 1-minute timeout as a safety
+        var timeout = DateTime.UtcNow.AddMinutes(1);
+        var lookups = new List<ClaudeToolCall>();
 
-        // Use tools if enabled and provider is Claude
-        IAsyncEnumerable<string> stream;
-        if (config.Provider == (int)AiProvider.Claude && aiClient is ClaudeClient claudeClient)
-        {
-            var enableWebSearch = config.WebSearchEnabled;
-            var enableUserInfo = true; // Always enable user info for Claude
-
-            stream = await claudeClient.StreamResponseAsync(messagesToSend, config.Model, config.ApiKey,
-                enableWebSearch, enableUserInfo, guildChannel.Guild.Id);
-        }
+        if (aiClient is ClaudeClient claudeClient)
+            await RunClaudeTurns(claudeClient);
         else
-        {
-            stream = await aiClient.StreamResponseAsync(messagesToSend, config.Model, config.ApiKey);
-        }
-
-        string stopReason = null;
-        var toolUseRequests = new List<ToolUseRequest>();
-
-        await foreach (var rawJson in stream)
-        {
-            if (string.IsNullOrEmpty(rawJson)) continue;
-
-            // Log raw response for debugging
-            logger.LogInformation($"Claude raw response: {rawJson}");
-
-            // IMPORTANT: Parse the delta to extract just the content
-            var contentDelta = streamParser.ParseDelta(rawJson, (AiProvider)config.Provider);
-            if (!string.IsNullOrEmpty(contentDelta))
-            {
-                responseBuilder.Append(contentDelta);
-                logger.LogInformation($"Added content delta: {contentDelta}");
-            }
-
-            // Check for usage information
-            var usage = streamParser.ParseUsage(rawJson, (AiProvider)config.Provider);
-            if (usage.HasValue)
-            {
-                tokenCount = usage.Value.TotalTokens;
-                inputTokens = usage.Value.InputTokens;
-                outputTokens = usage.Value.OutputTokens;
-                logger.LogInformation($"Updated token count: {tokenCount}");
-            }
-
-            // Update UI more frequently during stream
-            var now = DateTime.UtcNow;
-            if ((now - lastUpdate).TotalSeconds >= 1 && !string.IsNullOrWhiteSpace(contentDelta))
-            {
-                lastUpdate = now;
-                await UpdateMessageEmbed(false); // false = not final update
-            }
-
-            // Check for tool use requests
-            HandleToolUseEventIfNeeded(rawJson, toolUseRequests);
-
-            // Check if stream is finished and extract stop reason
-            var streamFinishInfo = streamParser.CheckStreamFinished(rawJson, (AiProvider)config.Provider);
-            if (streamFinishInfo.IsFinished)
-            {
-                stopReason = streamFinishInfo.StopReason;
-                logger.LogInformation($"AI stream finished with stop reason: {stopReason}");
-                break;
-            }
-
-            // Safety timeout
-            if (DateTime.UtcNow <= timeout) continue;
-            logger.LogWarning("AI stream timed out");
-            break;
-        }
+            await RunPlainStream();
 
         requestTimer.Stop();
         collector.Counter("ai.requests", 1, ("model", model), ("provider", provider), ("ok", "1"));
@@ -461,69 +394,112 @@ public class AiService : INService
         if (outputTokens > 0)
             collector.Counter("ai.tokens", outputTokens, ("model", model), ("dir", "out"));
 
-        // Handle tool use if the stream ended with tool_use stop reason
-        if (stopReason == "tool_use" && toolUseRequests.Any())
-        {
-            logger.LogInformation($"Processing {toolUseRequests.Count} tool use requests");
+        if (string.IsNullOrWhiteSpace(responseBuilder.ToString()))
+            responseBuilder.Clear().Append(strings.AiNoAnswer(config.GuildId));
 
-            // Execute all tool requests and collect results
-            var toolResults = new List<ToolResult>();
-            foreach (var toolRequest in toolUseRequests)
-            {
-                var result = await ExecuteToolRequest(toolRequest, guildChannel.Guild.Id);
-                toolResults.Add(result);
-            }
-
-            // Add the assistant message with tool use to conversation history
-            // When Claude uses tools, the assistant message may have no text content
-            var assistantContent = responseBuilder.ToString();
-            logger.LogInformation(
-                $"Assistant content length: {assistantContent?.Length ?? 0}, tool requests: {toolUseRequests.Count}");
-
-            if (!string.IsNullOrWhiteSpace(assistantContent))
-            {
-                messagesToSend.Add(new AiMessage
-                {
-                    Role = "assistant", Content = assistantContent
-                });
-                logger.LogInformation("Added assistant message with content to conversation history");
-            }
-            else
-            {
-                logger.LogInformation("Skipping empty assistant message - Claude used tools without text content");
-            }
-
-            // Add tool results to conversation history
-            var toolResultsContent = string.Join("\n", toolResults.Select(r =>
-                $"<tool_result>\n<tool_use_id>{r.ToolUseId}</tool_use_id>\n{r.Content}\n</tool_result>"));
-
-            messagesToSend.Add(new AiMessage
-            {
-                Role = "user", Content = toolResultsContent
-            });
-
-            // Continue the conversation with the tool results
-            logger.LogInformation($"Continuing conversation with tool results. Total messages: {messagesToSend.Count}");
-            for (var i = 0; i < messagesToSend.Count; i++)
-            {
-                var msg = messagesToSend[i];
-                logger.LogInformation($"Message {i}: Role={msg.Role}, ContentLength={msg.Content?.Length ?? 0}");
-            }
-
-            await StreamResponse(config, webhookMessageId, userMsg, webhook);
-            return;
-        }
-
+        var answer = responseBuilder.ToString();
         await db.InsertAsync(new AiMessage
         {
-            ConversationId = convId, Role = "assistant", Content = responseBuilder.ToString()
+            ConversationId = convId, Role = "assistant", Content = answer
         });
         config.TokensUsed += tokenCount;
         await db.UpdateAsync(config);
 
-        // Final update with completed response
-        await UpdateMessageEmbed(true); // true = final update
+        await UpdateMessageEmbed(true);
+        await PostTranscript(config, userMsg, answer, lookups, regularMessage);
         return;
+
+        async Task RunClaudeTurns(ClaudeClient claude)
+        {
+            var asker = userMsg.Author as SocketGuildUser;
+            var tools = supportTools.BuildTools(config, asker != null);
+            var system = ClaudeClient.SystemPrompt(messagesToSend);
+            var turnMessages = ClaudeClient.ToRequestMessages(messagesToSend);
+
+            for (var round = 0; round < MaxToolRounds; round++)
+            {
+                var turn = new ClaudeTurn();
+                var events = await claude.StreamTurnAsync(model, config.ApiKey, system, turnMessages, tools);
+                await foreach (var rawJson in events)
+                {
+                    var update = turn.Read(rawJson);
+                    if (update.ToolStarted)
+                    {
+                        if (config.HideWebSearchMessages)
+                            responseBuilder.Clear();
+                        else if (responseBuilder.Length > 0)
+                            responseBuilder.Append("\n\n");
+                    }
+
+                    if (!string.IsNullOrEmpty(update.Text))
+                    {
+                        responseBuilder.Append(update.Text);
+                        await ShowProgress();
+                    }
+
+                    if (turn.Finished || DateTime.UtcNow > timeout)
+                        break;
+                }
+
+                inputTokens += turn.InputTokens;
+                outputTokens += turn.OutputTokens;
+                tokenCount = inputTokens + outputTokens;
+                lookups.AddRange(turn.ServerToolCalls);
+                lookups.AddRange(turn.ToolCalls);
+
+                if (turn.StopReason is not ("tool_use" or "pause_turn"))
+                    return;
+
+                turnMessages.Add(turn.ToAssistantMessage());
+                if (turn.StopReason == "pause_turn" || asker == null)
+                    continue;
+
+                var calls = turn.ToolCalls;
+                var results = await Task.WhenAll(calls.Select(call => supportTools.RunAsync(call, config, asker)));
+                turnMessages.Add(ClaudeClient.ToolResultMessage(
+                    calls.Select((call, i) => (call.Id, results[i].Content, results[i].IsError))));
+                timeout = DateTime.UtcNow.AddMinutes(1);
+            }
+        }
+
+        async Task RunPlainStream()
+        {
+            var stream = await aiClient.StreamResponseAsync(messagesToSend, config.Model, config.ApiKey);
+            await foreach (var rawJson in stream)
+            {
+                if (string.IsNullOrEmpty(rawJson))
+                    continue;
+
+                var contentDelta = streamParser.ParseDelta(rawJson, (AiProvider)config.Provider);
+                if (!string.IsNullOrEmpty(contentDelta))
+                    responseBuilder.Append(contentDelta);
+
+                var usage = streamParser.ParseUsage(rawJson, (AiProvider)config.Provider);
+                if (usage.HasValue)
+                {
+                    tokenCount = usage.Value.TotalTokens;
+                    inputTokens = usage.Value.InputTokens;
+                    outputTokens = usage.Value.OutputTokens;
+                }
+
+                if (!string.IsNullOrWhiteSpace(contentDelta))
+                    await ShowProgress();
+
+                if (streamParser.IsStreamFinished(rawJson, (AiProvider)config.Provider) ||
+                    DateTime.UtcNow > timeout)
+                    break;
+            }
+        }
+
+        async Task ShowProgress()
+        {
+            var now = DateTime.UtcNow;
+            if ((now - lastUpdate).TotalSeconds < 1 || string.IsNullOrWhiteSpace(responseBuilder.ToString()))
+                return;
+
+            lastUpdate = now;
+            await UpdateMessageEmbed(false);
+        }
 
         async Task UpdateMessageEmbed(bool isFinalUpdate)
         {
@@ -1175,191 +1151,54 @@ public class AiService : INService
                 .Replace('_', ' '));
     }
 
-    /// <summary>
-    ///     Handles tool use events from Claude AI stream and accumulates tool requests.
-    /// </summary>
-    /// <param name="rawJson">The raw JSON from Claude's API</param>
-    /// <param name="toolUseRequests">List to accumulate completed tool requests</param>
-    private void HandleToolUseEventIfNeeded(string rawJson, List<ToolUseRequest> toolUseRequests)
+    private async Task PostTranscript(GuildAiConfig config, SocketMessage question, string answer,
+        IReadOnlyList<ClaudeToolCall> lookups, IUserMessage? reply)
     {
+        if (config.TranscriptChannelId == 0 ||
+            client.GetGuild(config.GuildId)?.GetTextChannel(config.TranscriptChannelId) is not { } channel)
+            return;
+
+        var description = new StringBuilder()
+            .AppendLine(Format.Bold(strings.AiTranscriptQuestion(config.GuildId)))
+            .AppendLine(question.Content.TrimTo(1000))
+            .AppendLine()
+            .AppendLine(Format.Bold(strings.AiTranscriptAnswer(config.GuildId)))
+            .Append(answer.TrimTo(2800));
+
+        var embed = new EmbedBuilder()
+            .WithOkColor()
+            .WithAuthor(question.Author.ToString(), question.Author.GetDisplayAvatarUrl())
+            .WithDescription(description.ToString())
+            .WithUrl(reply?.GetJumpUrl() ?? question.GetJumpUrl())
+            .WithTitle(strings.AiTranscriptTitle(config.GuildId, question.Channel.Name))
+            .WithCurrentTimestamp();
+
+        if (lookups.Count > 0)
+            embed.AddField(strings.AiTranscriptLookups(config.GuildId),
+                string.Join('\n', lookups.Select(call => LookupLine(config.GuildId, call))).TrimTo(1024));
+
         try
         {
-            using var doc = JsonDocument.Parse(rawJson);
-            var root = doc.RootElement;
-
-            if (!root.TryGetProperty("type", out var typeProperty))
-                return;
-
-            var eventType = typeProperty.GetString();
-
-            switch (eventType)
-            {
-                // Handle content_block_start with tool_use
-                case "content_block_start":
-                {
-                    if (root.TryGetProperty("content_block", out var contentBlock) &&
-                        contentBlock.TryGetProperty("type", out var blockType) &&
-                        blockType.GetString() == "tool_use")
-                    {
-                        // Start of a tool use - extract name and ID
-                        if (contentBlock.TryGetProperty("name", out var nameProperty) &&
-                            contentBlock.TryGetProperty("id", out var idProperty))
-                        {
-                            currentToolName = nameProperty.GetString();
-                            currentToolId = idProperty.GetString();
-                            currentToolInput = "";
-                            isCollectingToolInput = true;
-
-                            logger.LogInformation($"Started tool use: {currentToolName} with ID: {currentToolId}");
-                        }
-                    }
-
-                    return;
-                }
-                // Handle content_block_delta with input_json_delta
-                case "content_block_delta" when isCollectingToolInput:
-                {
-                    if (root.TryGetProperty("delta", out var delta) &&
-                        delta.TryGetProperty("type", out var deltaType) &&
-                        deltaType.GetString() == "input_json_delta" &&
-                        delta.TryGetProperty("partial_json", out var partialJson))
-                    {
-                        var jsonPart = partialJson.GetString();
-                        currentToolInput += jsonPart;
-                        logger.LogInformation($"Accumulated tool input: {currentToolInput}");
-                    }
-
-                    return;
-                }
-                // Handle content_block_stop - complete the tool request
-                case "content_block_stop" when isCollectingToolInput:
-                {
-                    logger.LogInformation($"Tool input complete: {currentToolInput}");
-
-                    if (!string.IsNullOrEmpty(currentToolName) && !string.IsNullOrEmpty(currentToolId))
-                    {
-                        toolUseRequests.Add(new ToolUseRequest
-                        {
-                            Id = currentToolId, Name = currentToolName, InputJson = currentToolInput
-                        });
-                    }
-
-                    // Reset tool state
-                    currentToolName = null;
-                    currentToolId = null;
-                    currentToolInput = "";
-                    isCollectingToolInput = false;
-                    break;
-                }
-            }
+            await channel.SendMessageAsync(embed: embed.Build(), allowedMentions: AllowedMentions.None);
         }
-        catch (Exception ex)
+        catch (Discord.Net.HttpException ex)
         {
-            logger.LogError(ex, "Error handling tool use event");
-            // Reset tool state on error
-            currentToolName = null;
-            currentToolId = null;
-            currentToolInput = "";
-            isCollectingToolInput = false;
+            logger.LogWarning(ex, "Could not post the AI transcript in {GuildId}", config.GuildId);
         }
     }
 
-    /// <summary>
-    ///     Executes a tool request and returns the result.
-    /// </summary>
-    private async Task<ToolResult> ExecuteToolRequest(ToolUseRequest toolRequest, ulong guildId)
+    private string LookupLine(ulong guildId, ClaudeToolCall call)
     {
-        try
+        var detail = AiSupportToolService.Describe(call);
+        return call.Name switch
         {
-            logger.LogInformation($"Executing tool: {toolRequest.Name} with input: {toolRequest.InputJson}");
-
-            if (toolRequest.Name == "get_user_info")
-            {
-                string toolResult;
-
-                // Parse the tool input JSON
-                if (!string.IsNullOrEmpty(toolRequest.InputJson))
-                {
-                    using var inputDoc = JsonDocument.Parse(toolRequest.InputJson);
-                    var inputRoot = inputDoc.RootElement;
-
-                    if (inputRoot.TryGetProperty("user_query", out var userQueryProperty))
-                    {
-                        var userQuery = userQueryProperty.GetString();
-                        logger.LogInformation($"Looking up user: {userQuery}");
-
-                        var userInfoService = serviceProvider.GetRequiredService<UserInfoToolService>();
-                        toolResult = await userInfoService.FindUserAsync(guildId, userQuery);
-                    }
-                    else
-                    {
-                        toolResult = JsonSerializer.Serialize(new
-                        {
-                            error = "Missing required parameter: user_query"
-                        });
-                    }
-                }
-                else
-                {
-                    toolResult = JsonSerializer.Serialize(new
-                    {
-                        error = "Empty tool input"
-                    });
-                }
-
-                logger.LogInformation($"Tool result for {toolRequest.Name}: {toolResult.Length} characters");
-
-                return new ToolResult
-                {
-                    ToolUseId = toolRequest.Id, Content = toolResult, IsError = false
-                };
-            }
-
-            logger.LogWarning($"Unknown tool requested: {toolRequest.Name}");
-            return new ToolResult
-            {
-                ToolUseId = toolRequest.Id,
-                Content = JsonSerializer.Serialize(new
-                {
-                    error = $"Unknown tool: {toolRequest.Name}"
-                }),
-                IsError = true
-            };
-        }
-        catch (Exception ex)
-        {
-            logger.LogError(ex, $"Error executing tool {toolRequest.Name}: {ex.Message}");
-
-            return new ToolResult
-            {
-                ToolUseId = toolRequest.Id,
-                Content = JsonSerializer.Serialize(new
-                {
-                    error = $"Tool execution failed: {ex.Message}"
-                }),
-                IsError = true
-            };
-        }
-    }
-
-    /// <summary>
-    ///     Represents a tool use request from Claude
-    /// </summary>
-    private class ToolUseRequest
-    {
-        public string Id { get; set; }
-        public string Name { get; set; }
-        public string InputJson { get; set; }
-    }
-
-    /// <summary>
-    ///     Represents the result of a tool execution
-    /// </summary>
-    private class ToolResult
-    {
-        public string ToolUseId { get; set; }
-        public string Content { get; set; }
-        public bool IsError { get; set; }
+            "web_search" => strings.AiLookupWeb(guildId, detail),
+            "search_messages" => strings.AiLookupMessages(guildId, detail),
+            "search_members" => strings.AiLookupMembers(guildId, detail),
+            "get_user_info" => strings.AiLookupMember(guildId, detail),
+            "read_page" => strings.AiLookupPage(guildId, detail),
+            _ => detail
+        };
     }
 
     /// <summary>

@@ -524,6 +524,29 @@ public class UtilityController(
         if (request.HideWebSearchMessages.HasValue) config.HideWebSearchMessages = request.HideWebSearchMessages.Value;
         if (!string.IsNullOrWhiteSpace(request.ApiKey)) config.ApiKey = request.ApiKey.Trim();
         if (request.ClearApiKey == true) config.ApiKey = null;
+        if (request.TranscriptChannelId.HasValue) config.TranscriptChannelId = request.TranscriptChannelId.Value;
+        if (request.SearchChannelIds != null)
+        {
+            if (request.SearchChannelIds.Length > AiSupportToolService.MaxSearchChannels)
+                return BadRequest($"Pick at most {AiSupportToolService.MaxSearchChannels} channels");
+            config.SearchChannelIds = string.Join(',', request.SearchChannelIds.Distinct());
+        }
+
+        if (request.KnowledgeSites != null)
+        {
+            var sites = new List<string>();
+            foreach (var entry in request.KnowledgeSites.Where(s => !string.IsNullOrWhiteSpace(s)))
+            {
+                if (AiSupportToolService.NormalizeSite(entry) is not { } site)
+                    return BadRequest($"{entry.Trim()} is not a site address");
+                if (!sites.Contains(site))
+                    sites.Add(site);
+            }
+
+            if (sites.Count > AiSupportToolService.MaxSites)
+                return BadRequest($"List at most {AiSupportToolService.MaxSites} sites");
+            config.KnowledgeSites = string.Join('\n', sites);
+        }
 
         if (config.Enabled && config.ChannelId == 0)
             return BadRequest("Pick a channel before enabling the assistant");
@@ -580,6 +603,9 @@ public class UtilityController(
             config.SystemPrompt,
             config.WebSearchEnabled,
             config.HideWebSearchMessages,
+            SearchChannelIds = AiSupportToolService.ParseChannelIds(config.SearchChannelIds),
+            KnowledgeSites = AiSupportToolService.ParseSites(config.KnowledgeSites),
+            config.TranscriptChannelId,
             HasApiKey = !string.IsNullOrWhiteSpace(config.ApiKey),
             ApiKeyHint = string.IsNullOrWhiteSpace(config.ApiKey) || config.ApiKey.Length < 8
                 ? null
@@ -861,6 +887,15 @@ public class AiConfigRequest
 
     /// <summary>Webhook url used for responses, empty string clears it</summary>
     public string? WebhookUrl { get; set; }
+
+    /// <summary>Channels whose past messages the assistant may search</summary>
+    public ulong[]? SearchChannelIds { get; set; }
+
+    /// <summary>Sites whose pages the assistant may read</summary>
+    public string[]? KnowledgeSites { get; set; }
+
+    /// <summary>Channel that receives a copy of each question and answer, 0 turns it off</summary>
+    public ulong? TranscriptChannelId { get; set; }
 }
 
 /// <summary>

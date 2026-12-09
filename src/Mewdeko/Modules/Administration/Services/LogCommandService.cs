@@ -271,6 +271,8 @@ public class LogCommandService(
         public string Name { get; set; } = "";
     }
 
+    private static readonly TimeSpan AuditEntryMaxAge = TimeSpan.FromSeconds(15);
+
     private static readonly Regex InviteRegex = new(
         @"(?:discord\.gg|discord(?:app)?\.com/invite)/[A-Za-z0-9-]+", RegexOptions.IgnoreCase | RegexOptions.Compiled);
 
@@ -392,14 +394,15 @@ public class LogCommandService(
         {
             case ActionType.Ban:
             {
-                if (args.Data is BanAuditLogData data)
-                    await OnUserBanned(data.Target, arsg2, args.User, args.Reason);
+                if (args.Data is SocketBanAuditLogData data && await data.Target.GetOrDownloadAsync() is { } banned)
+                    await OnUserBanned(banned, arsg2, args.User, args.Reason);
                 break;
             }
             case ActionType.Unban:
             {
-                if (args.Data is UnbanAuditLogData data)
-                    await OnUserUnbanned(data.Target, arsg2, args.User, args.Reason);
+                if (args.Data is SocketUnbanAuditLogData data &&
+                    await data.Target.GetOrDownloadAsync() is { } unbanned)
+                    await OnUserUnbanned(unbanned, arsg2, args.User, args.Reason);
                 break;
             }
             case ActionType.OverwriteCreated:
@@ -465,8 +468,7 @@ public class LogCommandService(
 
             await Task.Delay(500);
             var auditLogs = await GetAuditLogsSafeAsync(args.Guild, ActionType.RoleCreated);
-            var auditLog = auditLogs.FirstOrDefault();
-            if (auditLog == null) return;
+            var by = Actor(args.Guild.Id, auditLogs.FirstOrDefault());
 
             var components = new ComponentBuilderV2()
                 .WithContainer([
@@ -479,7 +481,7 @@ public class LogCommandService(
                         strings.MentionableField(args.Guild.Id, args.IsMentionable) +
                         strings.PositionField(args.Guild.Id, args.Position) +
                         strings.PermissionsField(args.Guild.Id, string.Join(", ", args.Permissions.ToList())) +
-                        strings.CreatedByField(args.Guild.Id, auditLog.User.Mention, auditLog.User.Id) +
+                        strings.CreatedByField(args.Guild.Id, by.Mention, by.Id) +
                         strings.ManagedField(args.Guild.Id, args.IsManaged))
                 ], Mewdeko.OkColor);
 
@@ -518,6 +520,31 @@ public class LogCommandService(
         }
     }
 
+    private static string Heading(string text)
+    {
+        return $"\n{Format.Bold(text)}";
+    }
+
+    private string ChannelTypeName(ulong guildId, SocketGuildChannel channel)
+    {
+        return channel switch
+        {
+            SocketStageChannel => strings.LogChannelTypeStage(guildId),
+            SocketVoiceChannel => strings.LogChannelTypeVoice(guildId),
+            SocketNewsChannel => strings.LogChannelTypeNews(guildId),
+            SocketTextChannel => strings.LogChannelTypeText(guildId),
+            SocketCategoryChannel => strings.LogChannelTypeCategory(guildId),
+            _ => strings.Unknown(guildId)
+        };
+    }
+
+    private (string Mention, string Id) Actor(ulong guildId, IAuditLogEntry? entry)
+    {
+        return entry?.User is { } user && DateTimeOffset.UtcNow - entry.CreatedAt < AuditEntryMaxAge
+            ? (user.Mention, user.Id.ToString())
+            : (strings.Unknown(guildId), strings.NotAvailable(guildId));
+    }
+
     /// <summary>
     ///     Handles the event when a guild is updated.
     /// </summary>
@@ -537,11 +564,8 @@ public class LogCommandService(
 
             await Task.Delay(500);
             var auditLogs = await GetAuditLogsSafeAsync(args, ActionType.GuildUpdated);
-            var auditLog = auditLogs.FirstOrDefault();
-
-            var updatedByStr = auditLog is null
-                ? "`Updated By:` Unknown"
-                : $"`Updated By:` {auditLog.User.Mention} | {auditLog.User.Id}";
+            var by = Actor(args.Id, auditLogs.FirstOrDefault());
+            var updatedByStr = strings.UpdatedByField(args.Id, by.Mention, by.Id);
             var components = new ComponentBuilderV2();
 
             if (args.Name != arsg2.Name)
@@ -558,12 +582,12 @@ public class LogCommandService(
                 if (!string.IsNullOrEmpty(args.IconUrl))
                     mediaItems.Add(new MediaGalleryItemProperties
                     {
-                        Media = new UnfurledMediaItemProperties(args.IconUrl), Description = "Before"
+                        Media = new UnfurledMediaItemProperties(args.IconUrl), Description = strings.LogHeadingBefore(args.Id)
                     });
                 if (!string.IsNullOrEmpty(arsg2.IconUrl))
                     mediaItems.Add(new MediaGalleryItemProperties
                     {
-                        Media = new UnfurledMediaItemProperties(arsg2.IconUrl), Description = "After"
+                        Media = new UnfurledMediaItemProperties(arsg2.IconUrl), Description = strings.LogHeadingAfter(args.Id)
                     });
 
                 components.WithContainer([
@@ -580,12 +604,12 @@ public class LogCommandService(
                 if (!string.IsNullOrEmpty(args.BannerUrl))
                     mediaItems.Add(new MediaGalleryItemProperties
                     {
-                        Media = new UnfurledMediaItemProperties(args.BannerUrl), Description = "Before"
+                        Media = new UnfurledMediaItemProperties(args.BannerUrl), Description = strings.LogHeadingBefore(args.Id)
                     });
                 if (!string.IsNullOrEmpty(arsg2.BannerUrl))
                     mediaItems.Add(new MediaGalleryItemProperties
                     {
-                        Media = new UnfurledMediaItemProperties(arsg2.BannerUrl), Description = "After"
+                        Media = new UnfurledMediaItemProperties(arsg2.BannerUrl), Description = strings.LogHeadingAfter(args.Id)
                     });
 
                 components.WithContainer([
@@ -602,12 +626,12 @@ public class LogCommandService(
                 if (!string.IsNullOrEmpty(args.SplashUrl))
                     mediaItems.Add(new MediaGalleryItemProperties
                     {
-                        Media = new UnfurledMediaItemProperties(args.SplashUrl), Description = "Before"
+                        Media = new UnfurledMediaItemProperties(args.SplashUrl), Description = strings.LogHeadingBefore(args.Id)
                     });
                 if (!string.IsNullOrEmpty(arsg2.SplashUrl))
                     mediaItems.Add(new MediaGalleryItemProperties
                     {
-                        Media = new UnfurledMediaItemProperties(arsg2.SplashUrl), Description = "After"
+                        Media = new UnfurledMediaItemProperties(arsg2.SplashUrl), Description = strings.LogHeadingAfter(args.Id)
                     });
 
                 components.WithContainer([
@@ -642,8 +666,8 @@ public class LogCommandService(
                     new TextDisplayBuilder($"# {strings.ServerAfkChannelUpdated(args.Id)}"),
                     new TextDisplayBuilder(strings.ServerAfkChannelChange(args.Id,
                         arsg2.AFKChannel?.Mention ?? strings.None(args.Id),
-                        arsg2.AFKChannel?.Id.ToString() ?? "N/A", args.AFKChannel?.Mention ?? strings.None(args.Id),
-                        args.AFKChannel?.Id.ToString() ?? "N/A", updatedByStr))
+                        arsg2.AFKChannel?.Id.ToString() ?? strings.NotAvailable(args.Id), args.AFKChannel?.Mention ?? strings.None(args.Id),
+                        args.AFKChannel?.Id.ToString() ?? strings.NotAvailable(args.Id), updatedByStr))
                 ], Mewdeko.OkColor);
             }
             else if (args.AFKTimeout != arsg2.AFKTimeout)
@@ -695,9 +719,9 @@ public class LogCommandService(
                     new TextDisplayBuilder($"# {strings.ServerSystemChannelUpdated(args.Id)}"),
                     new TextDisplayBuilder(strings.ServerSystemChannelChange(args.Id,
                         arsg2.SystemChannel?.Mention ?? strings.None(args.Id),
-                        arsg2.SystemChannel?.Id.ToString() ?? "N/A",
+                        arsg2.SystemChannel?.Id.ToString() ?? strings.NotAvailable(args.Id),
                         args.SystemChannel?.Mention ?? strings.None(args.Id),
-                        args.SystemChannel?.Id.ToString() ?? "N/A", updatedByStr))
+                        args.SystemChannel?.Id.ToString() ?? strings.NotAvailable(args.Id), updatedByStr))
                 ], Mewdeko.OkColor);
             }
             else if (args.RulesChannel?.Id != arsg2.RulesChannel?.Id)
@@ -706,8 +730,8 @@ public class LogCommandService(
                     new TextDisplayBuilder($"# {strings.ServerRulesChannelUpdated(args.Id)}"),
                     new TextDisplayBuilder(strings.ServerRulesChannelChange(args.Id,
                         arsg2.RulesChannel?.Mention ?? strings.None(args.Id),
-                        arsg2.RulesChannel?.Id.ToString() ?? "N/A", args.RulesChannel?.Mention ?? strings.None(args.Id),
-                        args.RulesChannel?.Id.ToString() ?? "N/A", updatedByStr))
+                        arsg2.RulesChannel?.Id.ToString() ?? strings.NotAvailable(args.Id), args.RulesChannel?.Mention ?? strings.None(args.Id),
+                        args.RulesChannel?.Id.ToString() ?? strings.NotAvailable(args.Id), updatedByStr))
                 ], Mewdeko.OkColor);
             }
             else if (args.PublicUpdatesChannel?.Id != arsg2.PublicUpdatesChannel?.Id)
@@ -716,9 +740,9 @@ public class LogCommandService(
                     new TextDisplayBuilder($"# {strings.ServerPublicUpdatesChannelUpdated(args.Id)}"),
                     new TextDisplayBuilder(strings.ServerPublicUpdatesChannelChange(args.Id,
                         arsg2.PublicUpdatesChannel?.Mention ?? strings.None(args.Id),
-                        arsg2.PublicUpdatesChannel?.Id.ToString() ?? "N/A",
+                        arsg2.PublicUpdatesChannel?.Id.ToString() ?? strings.NotAvailable(args.Id),
                         args.PublicUpdatesChannel?.Mention ?? strings.None(args.Id),
-                        args.PublicUpdatesChannel?.Id.ToString() ?? "N/A", updatedByStr))
+                        args.PublicUpdatesChannel?.Id.ToString() ?? strings.NotAvailable(args.Id), updatedByStr))
                 ], Mewdeko.OkColor);
             }
             else if (args.MaxVideoChannelUsers != arsg2.MaxVideoChannelUsers)
@@ -735,8 +759,8 @@ public class LogCommandService(
                 components.WithContainer([
                     new TextDisplayBuilder($"# {strings.ServerMaxMembersUpdated(args.Id)}"),
                     new TextDisplayBuilder(strings.ServerMaxMembersChange(args.Id,
-                        arsg2.MaxMembers?.ToString() ?? "N/A",
-                        args.MaxMembers?.ToString() ?? "N/A", updatedByStr))
+                        arsg2.MaxMembers?.ToString() ?? strings.NotAvailable(args.Id),
+                        args.MaxMembers?.ToString() ?? strings.NotAvailable(args.Id), updatedByStr))
                 ], Mewdeko.OkColor);
             }
             else
@@ -767,8 +791,7 @@ public class LogCommandService(
 
             await Task.Delay(500);
             var auditLogs = await GetAuditLogsSafeAsync(args.Guild, ActionType.RoleDeleted);
-            var auditLog = auditLogs.FirstOrDefault();
-            if (auditLog == null) return;
+            var by = Actor(args.Guild.Id, auditLogs.FirstOrDefault());
 
             var components = new ComponentBuilderV2()
                 .WithContainer([
@@ -776,7 +799,7 @@ public class LogCommandService(
                     new TextDisplayBuilder(
                         strings.RoleField(args.Guild.Id, args.Name) +
                         strings.IdField(args.Guild.Id, args.Id) +
-                        strings.DeletedByField(args.Guild.Id, auditLog.User.Mention, auditLog.User.Id) +
+                        strings.DeletedByField(args.Guild.Id, by.Mention, by.Id) +
                         strings.DeletedAtField(args.Guild.Id, DateTime.UtcNow.ToString("dd/MM/yyyy HH:mm:ss")))
                 ], Mewdeko.OkColor);
 
@@ -805,11 +828,10 @@ public class LogCommandService(
 
             await Task.Delay(500);
             var auditLogs = await GetAuditLogsSafeAsync(args.Guild, ActionType.RoleUpdated);
-            var auditLog = auditLogs.FirstOrDefault();
-            if (auditLog == null) return;
+            var by = Actor(args.Guild.Id, auditLogs.FirstOrDefault());
 
-            var updatedByStr = $"`Updated By:` {auditLog.User.Mention} | {auditLog.User.Id}";
-            var roleStr = $"`Role:` {args.Mention} | {args.Id}";
+            var updatedByStr = strings.UpdatedByField(args.Guild.Id, by.Mention, by.Id);
+            var roleStr = strings.LogRoleLine(args.Guild.Id, args.Mention, args.Id);
             var components = new ComponentBuilderV2();
 
             if (args.Name != arsg2.Name)
@@ -910,14 +932,17 @@ public class LogCommandService(
                     new TextDisplayBuilder($"# {strings.EventCreated(args.Guild.Id)}"),
                     new TextDisplayBuilder(
                         strings.EventField(args.GuildId, args.Name) +
-                        $"`Created By:` {args.Creator?.Mention ?? "N/A"} | {args.Creator?.Id.ToString() ?? "N/A"}\n" +
-                        $"`Created At:` {DateTime.UtcNow:dd/MM/yyyy HH:mm:ss}\n" +
-                        $"`Description:` {args.Description}\n" +
-                        $"`Event Date:` {args.StartTime:dd/MM/yyyy HH:mm:ss}\n" +
-                        $"`End Date:` {args.EndTime:dd/MM/yyyy HH:mm:ss}\n" +
-                        $"`Event Location:` {args.Location ?? "N/A"}\n" +
-                        $"`Event Type:` {args.Type}\n" +
-                        $"`Event Id:` {args.Id}")
+                        strings.CreatedByField(args.GuildId,
+                            args.Creator?.Mention ?? strings.NotAvailable(args.GuildId),
+                            args.Creator?.Id.ToString() ?? strings.NotAvailable(args.GuildId)) +
+                        strings.LogCreatedAtField(args.GuildId, $"{DateTime.UtcNow:dd/MM/yyyy HH:mm:ss}") +
+                        strings.LogDescriptionField(args.GuildId, args.Description) +
+                        strings.LogEventDateField(args.GuildId, $"{args.StartTime:dd/MM/yyyy HH:mm:ss}") +
+                        strings.LogEndDateField(args.GuildId, $"{args.EndTime:dd/MM/yyyy HH:mm:ss}") +
+                        strings.LogEventLocationField(args.GuildId,
+                            args.Location ?? strings.NotAvailable(args.GuildId)) +
+                        strings.LogEventTypeField(args.GuildId, args.Type) +
+                        strings.LogEventIdField(args.GuildId, args.Id))
                 ], Mewdeko.OkColor);
 
             var coverImageUrl = args.GetCoverImageUrl();
@@ -953,7 +978,7 @@ public class LogCommandService(
                 return;
 
             if (socketThreadChannel.Guild.GetTextChannel(RouteLog(socketThreadChannel.Guild,
-                    logSetting.ThreadCreatedId.Value, socketThreadChannel)) is not IThreadChannel channel)
+                    logSetting.ThreadCreatedId.Value, socketThreadChannel)) is not { } channel)
                 return;
 
             var components = new ComponentBuilderV2()
@@ -961,10 +986,15 @@ public class LogCommandService(
                     new TextDisplayBuilder($"# {strings.ThreadCreated(socketThreadChannel.Guild.Id)}"),
                     new TextDisplayBuilder(
                         strings.ThreadName(socketThreadChannel.Guild.Id, socketThreadChannel.Name) +
-                        $"`Created By:` {socketThreadChannel.Owner?.Mention ?? "N/A"} | {socketThreadChannel.Owner?.Id.ToString() ?? "N/A"}\n" +
-                        $"`Created At:` {socketThreadChannel.CreatedAt:dd/MM/yyyy HH:mm:ss}\n" +
-                        $"`Thread Type:` {socketThreadChannel.Type}\n" +
-                        $"`Thread Tags:` {string.Join(", ", socketThreadChannel.AppliedTags)}")
+                        strings.CreatedByField(socketThreadChannel.Guild.Id,
+                            socketThreadChannel.Owner?.Mention ?? strings.NotAvailable(socketThreadChannel.Guild.Id),
+                            socketThreadChannel.Owner?.Id.ToString() ??
+                            strings.NotAvailable(socketThreadChannel.Guild.Id)) +
+                        strings.LogCreatedAtField(socketThreadChannel.Guild.Id,
+                            $"{socketThreadChannel.CreatedAt:dd/MM/yyyy HH:mm:ss}") +
+                        strings.LogThreadTypeField(socketThreadChannel.Guild.Id, socketThreadChannel.Type) +
+                        strings.LogThreadTagsField(socketThreadChannel.Guild.Id,
+                            string.Join(", ", socketThreadChannel.AppliedTags)))
                 ], Mewdeko.OkColor);
 
             await channel.SendMessageAsync(components: components.Build(), flags: MessageFlags.ComponentsV2,
@@ -994,8 +1024,7 @@ public class LogCommandService(
 
         await Task.Delay(500);
         var auditLogs = await GetAuditLogsSafeAsync(arsg2.Guild, ActionType.MemberRoleUpdated);
-        var auditLog = auditLogs.LastOrDefault();
-        if (auditLog?.User == null) return;
+        var by = Actor(arsg2.Guild.Id, auditLogs.FirstOrDefault());
 
         var components = new ComponentBuilderV2()
             .WithContainer([
@@ -1004,7 +1033,7 @@ public class LogCommandService(
                     strings.RolesField(arsg2.Guild.Id,
                         string.Join(strings.CommaSeparator(arsg2.Guild.Id),
                             addedRoles.Select(x => x.Mention))) +
-                    strings.AddedByField(arsg2.Guild.Id, auditLog.User.Mention, auditLog.User.Id) +
+                    strings.AddedByField(arsg2.Guild.Id, by.Mention, by.Id) +
                     strings.AddedToField(arsg2.Guild.Id, arsg2.Mention, arsg2.Id))
             ], Mewdeko.OkColor);
 
@@ -1035,8 +1064,7 @@ public class LogCommandService(
 
         await Task.Delay(500);
         var auditLogs = await GetAuditLogsSafeAsync(arsg2.Guild, ActionType.MemberRoleUpdated);
-        var auditLog = auditLogs.LastOrDefault();
-        if (auditLog?.User == null) return;
+        var by = Actor(arsg2.Guild.Id, auditLogs.FirstOrDefault());
 
         var components = new ComponentBuilderV2()
             .WithContainer([
@@ -1044,7 +1072,7 @@ public class LogCommandService(
                 new TextDisplayBuilder(
                     strings.RolesField(arsg2.Guild.Id,
                         string.Join(strings.CommaSeparator(arsg2.Guild.Id), removedRoles.Select(x => x.Mention))) +
-                    strings.RemovedByField(arsg2.Guild.Id, auditLog.User.Mention, auditLog.User.Id) +
+                    strings.RemovedByField(arsg2.Guild.Id, by.Mention, by.Id) +
                     strings.RemovedFromField(arsg2.Guild.Id, arsg2.Mention, arsg2.Id))
             ], Mewdeko.OkColor);
 
@@ -1113,8 +1141,7 @@ public class LogCommandService(
 
             await Task.Delay(500);
             var auditLogs = await GetAuditLogsSafeAsync(arsg2.Guild, ActionType.MemberUpdated);
-            var entry = auditLogs.FirstOrDefault();
-            if (entry == null) return; // Cannot determine who changed it without audit log
+            var by = Actor(arsg2.Guild.Id, auditLogs.FirstOrDefault());
 
             var components = new ComponentBuilderV2()
                 .WithContainer([
@@ -1123,7 +1150,7 @@ public class LogCommandService(
                         strings.UserField(arsg2.Guild.Id, arsg2.Mention, arsg2.Id) +
                         strings.OldNicknameField(arsg2.Guild.Id, cacheable.Value.Nickname ?? cacheable.Value.Username) +
                         strings.NewNicknameField(arsg2.Guild.Id, arsg2.Nickname ?? arsg2.Username) +
-                        strings.UpdatedByField(arsg2.Guild.Id, entry.User.Mention, entry.User.Id))
+                        strings.UpdatedByField(arsg2.Guild.Id, by.Mention, by.Id))
                 ], Mewdeko.OkColor);
 
             await channel.SendMessageAsync(components: components.Build(), flags: MessageFlags.ComponentsV2,
@@ -1159,8 +1186,7 @@ public class LogCommandService(
 
             await Task.Delay(500);
             var auditLogs = await GetAuditLogsSafeAsync(deletedThread.Guild, ActionType.ThreadDelete);
-            var entry = auditLogs.FirstOrDefault();
-            if (entry == null) return;
+            var by = Actor(deletedThread.Guild.Id, auditLogs.FirstOrDefault());
 
             var components = new ComponentBuilderV2()
                 .WithContainer([
@@ -1168,15 +1194,15 @@ public class LogCommandService(
                 ], Mewdeko.OkColor);
 
             components.WithSeparator();
-            components.WithTextDisplay("\n**Thread Information**");
+            components.WithTextDisplay(Heading(strings.LogHeadingThreadInformation(deletedThread.Guild.Id)));
             components.WithTextDisplay(
                 strings.ThreadNameField(deletedThread.Guild.Id, deletedThread.Name) +
                 strings.ThreadIdField(deletedThread.Guild.Id, deletedThread.Id));
 
             components.WithSeparator();
-            components.WithTextDisplay("\n**Deletion Details**");
+            components.WithTextDisplay(Heading(strings.LogHeadingDeletionDetails(deletedThread.Guild.Id)));
             components.WithTextDisplay(
-                strings.DeletedByField(deletedThread.Guild.Id, entry.User.Mention, entry.User.Id));
+                strings.DeletedByField(deletedThread.Guild.Id, by.Mention, by.Id));
 
             await channel.SendMessageAsync(components: components.Build(), flags: MessageFlags.ComponentsV2,
                 allowedMentions: AllowedMentions.None);
@@ -1210,11 +1236,10 @@ public class LogCommandService(
 
             await Task.Delay(500);
             var auditLogs = await GetAuditLogsSafeAsync(arsg2.Guild, ActionType.ThreadUpdate);
-            var entry = auditLogs.FirstOrDefault();
-            if (entry == null) return;
+            var by = Actor(arsg2.Guild.Id, auditLogs.FirstOrDefault());
 
-            var updatedByStr = $"`Updated By:` {entry.User.Mention} | {entry.User.Id}";
-            var threadIdStr = $"`Thread:` {arsg2.Mention} | {arsg2.Id}";
+            var updatedByStr = strings.UpdatedByField(arsg2.Guild.Id, by.Mention, by.Id);
+            var threadIdStr = strings.LogThreadField(arsg2.Guild.Id, arsg2.Mention, arsg2.Id).TrimEnd('\n');
             var components = new ComponentBuilderV2();
 
             if (oldThread.Name != arsg2.Name)
@@ -1223,7 +1248,7 @@ public class LogCommandService(
                     new TextDisplayBuilder($"# {strings.ThreadNameUpdated(arsg2.Guild.Id)}")
                 ], Mewdeko.OkColor);
                 components.WithSeparator();
-                components.WithTextDisplay("\n**Change Details**");
+                components.WithTextDisplay(Heading(strings.LogHeadingChangeDetails(arsg2.Guild.Id)));
                 components.WithTextDisplay(strings.ThreadNameChange(arsg2.Guild.Id, threadIdStr, oldThread.Name,
                     arsg2.Name, updatedByStr));
             }
@@ -1233,7 +1258,7 @@ public class LogCommandService(
                     new TextDisplayBuilder($"# {strings.ThreadArchiveStatusUpdated(arsg2.Guild.Id)}")
                 ], Mewdeko.OkColor);
                 components.WithSeparator();
-                components.WithTextDisplay("\n**Archive Status Change**");
+                components.WithTextDisplay(Heading(strings.LogHeadingArchiveStatusChange(arsg2.Guild.Id)));
                 components.WithTextDisplay(strings.ThreadArchiveStatusChange(arsg2.Guild.Id, threadIdStr,
                     oldThread.IsArchived,
                     arsg2.IsArchived, updatedByStr));
@@ -1244,7 +1269,7 @@ public class LogCommandService(
                     new TextDisplayBuilder($"# {strings.ThreadLockStatusUpdated(arsg2.Guild.Id)}")
                 ], Mewdeko.OkColor);
                 components.WithSeparator();
-                components.WithTextDisplay("\n**Lock Status Change**");
+                components.WithTextDisplay(Heading(strings.LogHeadingLockStatusChange(arsg2.Guild.Id)));
                 components.WithTextDisplay(strings.ThreadLockStatusChange(arsg2.Guild.Id, threadIdStr,
                     oldThread.IsLocked, arsg2.IsLocked,
                     updatedByStr));
@@ -1255,7 +1280,7 @@ public class LogCommandService(
                     new TextDisplayBuilder($"# {strings.ThreadSlowModeUpdated(arsg2.Guild.Id)}")
                 ], Mewdeko.OkColor);
                 components.WithSeparator();
-                components.WithTextDisplay("\n**Slow Mode Change**");
+                components.WithTextDisplay(Heading(strings.LogHeadingSlowModeChange(arsg2.Guild.Id)));
                 components.WithTextDisplay(strings.ThreadSlowModeChange(arsg2.Guild.Id, threadIdStr,
                     oldThread.SlowModeInterval,
                     arsg2.SlowModeInterval, updatedByStr));
@@ -1266,7 +1291,7 @@ public class LogCommandService(
                     new TextDisplayBuilder($"# {strings.ThreadAutoArchiveUpdated(arsg2.Guild.Id)}")
                 ], Mewdeko.OkColor);
                 components.WithSeparator();
-                components.WithTextDisplay("\n**Auto Archive Duration Change**");
+                components.WithTextDisplay(Heading(strings.LogHeadingAutoArchiveChange(arsg2.Guild.Id)));
                 components.WithTextDisplay(strings.ThreadAutoArchiveChange(arsg2.Guild.Id, threadIdStr,
                     oldThread.AutoArchiveDuration,
                     arsg2.AutoArchiveDuration, updatedByStr));
@@ -1328,25 +1353,24 @@ public class LogCommandService(
             if (!string.IsNullOrEmpty(avatarUrl))
             {
                 components.WithSection([
-                    new TextDisplayBuilder("**Message Details**"),
+                    new TextDisplayBuilder(Format.Bold(strings.LogHeadingMessageDetails(guildChannel.Guild.Id))),
                     new TextDisplayBuilder(messageDetails)
                 ], new ThumbnailBuilder(new UnfurledMediaItemProperties(avatarUrl)));
             }
             else
             {
                 components.WithSeparator();
-                components.WithTextDisplay("\n**Message Details**");
+                components.WithTextDisplay(Heading(strings.LogHeadingMessageDetails(guildChannel.Guild.Id)));
                 components.WithTextDisplay(messageDetails);
             }
 
-            // Before/After content comparison
             components.WithSeparator();
-            components.WithTextDisplay("\n**Content Changes**");
+            components.WithTextDisplay(Heading(strings.LogHeadingContentChanges(guildChannel.Guild.Id)));
 
             if (!string.IsNullOrWhiteSpace(oldMessage.Content))
             {
                 components.WithContainer([
-                    new TextDisplayBuilder("**Before**"),
+                    new TextDisplayBuilder(Format.Bold(strings.LogHeadingBefore(guildChannel.Guild.Id))),
                     new TextDisplayBuilder(strings.OldMessageContentField(guildChannel.Guild.Id,
                         oldMessage.Content.TrimTo(500)))
                 ], null);
@@ -1355,14 +1379,15 @@ public class LogCommandService(
             if (!string.IsNullOrWhiteSpace(args2.Content))
             {
                 components.WithContainer([
-                    new TextDisplayBuilder("**After**"),
+                    new TextDisplayBuilder(Format.Bold(strings.LogHeadingAfter(guildChannel.Guild.Id))),
                     new TextDisplayBuilder(
                         strings.UpdatedMessageContentField(guildChannel.Guild.Id, args2.Content.TrimTo(500)))
                 ], null);
             }
 
             components.WithActionRow([
-                new ButtonBuilder("Jump to Message", style: ButtonStyle.Link, url: oldMessage.GetJumpUrl())
+                new ButtonBuilder(strings.LogJumpToMessage(guildChannel.Guild.Id), style: ButtonStyle.Link,
+                    url: oldMessage.GetJumpUrl())
             ]);
 
             await channel.SendMessageAsync(components: components.Build(), flags: MessageFlags.ComponentsV2,
@@ -1435,19 +1460,19 @@ public class LogCommandService(
                 strings.MessageChannelField(guildChannel.Guild.Id, guildChannel.Mention, guildChannel.Id) +
                 strings.DeletedByField(guildChannel.Guild.Id,
                     deleteUser?.Mention ?? strings.Unknown(guildChannel.Guild.Id),
-                    deleteUser?.Id.ToString() ?? "N/A");
+                    deleteUser?.Id.ToString() ?? strings.NotAvailable(guildChannel.Guild.Id));
 
             if (!string.IsNullOrEmpty(avatarUrl))
             {
                 components.WithSection([
-                    new TextDisplayBuilder("**Message Details**"),
+                    new TextDisplayBuilder(Format.Bold(strings.LogHeadingMessageDetails(guildChannel.Guild.Id))),
                     new TextDisplayBuilder(messageDetails)
                 ], new ThumbnailBuilder(new UnfurledMediaItemProperties(avatarUrl)));
             }
             else
             {
                 components.WithSeparator();
-                components.WithTextDisplay("**Message Details**");
+                components.WithTextDisplay(Format.Bold(strings.LogHeadingMessageDetails(guildChannel.Guild.Id)));
                 components.WithTextDisplay(messageDetails);
             }
 
@@ -1456,7 +1481,7 @@ public class LogCommandService(
             {
                 components.WithSeparator();
                 components.WithContainer([
-                    new TextDisplayBuilder("**Message Content**"),
+                    new TextDisplayBuilder(Format.Bold(strings.LogHeadingMessageContent(guildChannel.Guild.Id))),
                     new TextDisplayBuilder(message.Content.TrimTo(1000))
                 ], null);
             }
@@ -1510,7 +1535,8 @@ public class LogCommandService(
                     {
                         // If download fails, just show as text
                         components.WithTextDisplay(
-                            $"📎 **{att.Filename}** ({strings.AttachmentSize(guildChannel.Guild.Id, att.Size)}) - *Could not preserve attachment*");
+                            strings.LogAttachmentLost(guildChannel.Guild.Id, att.Filename,
+                                strings.AttachmentSize(guildChannel.Guild.Id, att.Size)));
                     }
                 }
 
@@ -1593,7 +1619,7 @@ public class LogCommandService(
             if (!string.IsNullOrEmpty(avatarUrl))
             {
                 components.WithSection([
-                    new TextDisplayBuilder("**User Information**"),
+                    new TextDisplayBuilder(Format.Bold(strings.LogHeadingUserInformation(guildUser.Guild.Id))),
                     new TextDisplayBuilder(strings.UserField(guildUser.Guild.Id, guildUser.Mention, guildUser.Id) +
                                            strings.UserGlobalNameField(guildUser.Guild.Id,
                                                guildUser.GlobalName ?? guildUser.Username))
@@ -1602,7 +1628,7 @@ public class LogCommandService(
             else
             {
                 components.WithSeparator();
-                components.WithTextDisplay("**User Information**");
+                components.WithTextDisplay(Format.Bold(strings.LogHeadingUserInformation(guildUser.Guild.Id)));
                 components.WithTextDisplay(strings.UserField(guildUser.Guild.Id, guildUser.Mention, guildUser.Id) +
                                            strings.UserGlobalNameField(guildUser.Guild.Id,
                                                guildUser.GlobalName ?? guildUser.Username));
@@ -1610,11 +1636,12 @@ public class LogCommandService(
 
             // Account details
             components.WithSeparator();
-            components.WithTextDisplay("\n**Account Details**");
+            components.WithTextDisplay(Heading(strings.LogHeadingAccountDetails(guildUser.Guild.Id)));
             components.WithTextDisplay(
                 strings.AccountCreatedField(guildUser.Guild.Id, guildUser.CreatedAt.ToString("dd/MM/yyyy HH:mm:ss")) +
                 strings.JoinedServerField(guildUser.Guild.Id,
-                    guildUser.JoinedAt?.ToString("dd/MM/yyyy HH:mm:ss") ?? "N/A") +
+                    guildUser.JoinedAt?.ToString("dd/MM/yyyy HH:mm:ss") ??
+                    strings.NotAvailable(guildUser.Guild.Id)) +
                 strings.UserStatusField(guildUser.Guild.Id, guildUser.Status));
 
             components.WithActionRow([
@@ -1645,7 +1672,7 @@ public class LogCommandService(
                 return;
 
             // Check if it was a kick or ban via audit log
-            var title = "User Left";
+            var title = strings.LogUserLeftTitle(guild.Id);
             string footer = null;
             await Task.Delay(1000); // Delay for audit log
             var auditLogsKick = await GetAuditLogsSafeAsync(guild, ActionType.Kick);
@@ -1653,21 +1680,10 @@ public class LogCommandService(
                 e.Data is KickAuditLogData data && data.Target.Id == user.Id &&
                 (DateTimeOffset.UtcNow - e.CreatedAt).TotalSeconds < 10);
 
-            var auditLogsBan = await GetAuditLogsSafeAsync(guild, ActionType.Ban);
-            var banLog = auditLogsBan.FirstOrDefault(e =>
-                e.Data is BanAuditLogData data && data.Target.Id == user.Id &&
-                (DateTimeOffset.UtcNow - e.CreatedAt).TotalSeconds < 10);
-
             if (kickLog != null)
             {
-                title = "User Kicked";
-                footer = $"Kicked by {kickLog.User.Username} ({kickLog.User.Id})";
-            }
-            else if (banLog != null)
-            {
-                // Ban event is handled by OnUserBanned, so we might not want to log here again.
-                // However, if the user left *before* the ban event fired, this might catch it.
-                // Let's just stick to "User Left" unless kicked.
+                title = strings.LogUserKickedTitle(guild.Id);
+                footer = strings.LogKickedBy(guild.Id, kickLog.User.Username, kickLog.User.Id);
             }
 
             var avatarUrl = user.RealAvatarUrl().ToString();
@@ -1685,20 +1701,20 @@ public class LogCommandService(
             if (!string.IsNullOrEmpty(avatarUrl))
             {
                 components.WithSection([
-                    new TextDisplayBuilder("**User Information**"),
+                    new TextDisplayBuilder(Format.Bold(strings.LogHeadingUserInformation(guild.Id))),
                     new TextDisplayBuilder(userInfo)
                 ], new ThumbnailBuilder(new UnfurledMediaItemProperties(avatarUrl)));
             }
             else
             {
                 components.WithSeparator();
-                components.WithTextDisplay("\n**User Information**");
+                components.WithTextDisplay(Heading(strings.LogHeadingUserInformation(guild.Id)));
                 components.WithTextDisplay(userInfo);
             }
 
             // Account details
             components.WithSeparator();
-            components.WithTextDisplay("\n**Account Details**");
+            components.WithTextDisplay(Heading(strings.LogHeadingAccountDetails(guild.Id)));
             components.WithTextDisplay(accountInfo);
 
             // Footer with kick/ban info if available
@@ -1743,10 +1759,11 @@ public class LogCommandService(
                     new TextDisplayBuilder($"# {strings.UserBanned(guild.Id)}"),
                     new TextDisplayBuilder(
                         strings.UserInfoLine(guild.Id, user.Mention, user.Id) +
-                        $"`User Global Name:` {user.GlobalName ?? user.Username}\n" +
-                        $"`Account Created:` {user.CreatedAt:dd/MM/yyyy HH:mm:ss}\n" +
-                        $"`Banned By:` {bannedBy?.Mention ?? "Unknown"} | {bannedBy?.Id.ToString() ?? "N/A"}\n" +
-                        $"`Reason:` {reason ?? "No reason provided"}")
+                        strings.LogGlobalNameField(guild.Id, user.GlobalName ?? user.Username) +
+                        strings.LogAccountCreatedField(guild.Id, $"{user.CreatedAt:dd/MM/yyyy HH:mm:ss}") +
+                        strings.LogBannedByField(guild.Id, bannedBy?.Mention ?? strings.Unknown(guild.Id),
+                            bannedBy?.Id.ToString() ?? strings.NotAvailable(guild.Id)) +
+                        strings.LogReasonField(guild.Id, reason ?? strings.LogNoReason(guild.Id)))
                 ], Mewdeko.ErrorColor);
 
             if (!string.IsNullOrEmpty(avatarUrl))
@@ -1758,7 +1775,7 @@ public class LogCommandService(
                 ]);
 
             components.WithActionRow([
-                new ButtonBuilder("View User (May not work)", style: ButtonStyle.Link,
+                new ButtonBuilder(strings.ViewUserMayNotWork(guild.Id), style: ButtonStyle.Link,
                     url: $"discord://-/users/{user.Id}")
             ]);
 
@@ -1792,16 +1809,19 @@ public class LogCommandService(
                 ], Mewdeko.OkColor)
                 .WithSeparator()
                 .WithSection([
-                    new TextDisplayBuilder($"**User Details**\n{strings.UserInfoLine(guild.Id, user.Mention, user.Id)}")
+                    new TextDisplayBuilder(
+                        $"{Format.Bold(strings.LogHeadingUserDetails(guild.Id))}\n{strings.UserInfoLine(guild.Id, user.Mention, user.Id)}")
                 ], new ThumbnailBuilder(user.RealAvatarUrl().ToString()))
                 .WithSeparator()
-                .WithContainer(new TextDisplayBuilder($"**Additional Information**\n" +
-                                                      $"`User Global Name:` {user.GlobalName ?? user.Username}\n" +
-                                                      $"`Account Created:` {user.CreatedAt:dd/MM/yyyy HH:mm:ss}\n" +
-                                                      $"`Unbanned By:` {unbannedBy?.Mention ?? "Unknown"} | {unbannedBy?.Id.ToString() ?? "N/A"}" +
-                                                      $"`Reason:` {reason ?? "No reason provided"}"))
+                .WithContainer(new TextDisplayBuilder(
+                    $"{Format.Bold(strings.LogHeadingAdditionalInformation(guild.Id))}\n" +
+                    strings.LogGlobalNameField(guild.Id, user.GlobalName ?? user.Username) +
+                    strings.LogAccountCreatedField(guild.Id, $"{user.CreatedAt:dd/MM/yyyy HH:mm:ss}") +
+                    strings.LogUnbannedByField(guild.Id, unbannedBy?.Mention ?? strings.Unknown(guild.Id),
+                        unbannedBy?.Id.ToString() ?? strings.NotAvailable(guild.Id)) +
+                    strings.LogReasonField(guild.Id, reason ?? strings.LogNoReason(guild.Id))))
                 .WithActionRow([
-                    new ButtonBuilder("View User (May not work)", style: ButtonStyle.Link,
+                    new ButtonBuilder(strings.ViewUserMayNotWork(guild.Id), style: ButtonStyle.Link,
                         url: $"discord://-/users/{user.Id}")
                 ]);
 
@@ -1849,7 +1869,7 @@ public class LogCommandService(
                     ], Mewdeko.OkColor)
                     .WithSeparator()
                     .WithContainer(new TextDisplayBuilder(
-                        $"**User Details**\n{strings.UserLogEntry(guild.Id, userInGuild.Mention, userInGuild.Id)}"))
+                        $"{Format.Bold(strings.LogHeadingUserDetails(guild.Id))}\n{strings.UserLogEntry(guild.Id, userInGuild.Mention, userInGuild.Id)}"))
                     .WithSeparator()
                     .WithMediaGallery([
                         args.RealAvatarUrl().ToString(),
@@ -1873,12 +1893,13 @@ public class LogCommandService(
                 .WithSeparator()
                 .WithSection([
                     new TextDisplayBuilder(
-                        $"**User Details**\n{strings.UserLogEntry(guild.Id, userInGuild.Mention, userInGuild.Id)}")
+                        $"{Format.Bold(strings.LogHeadingUserDetails(guild.Id))}\n{strings.UserLogEntry(guild.Id, userInGuild.Mention, userInGuild.Id)}")
                 ], new ThumbnailBuilder(arsg2.RealAvatarUrl().ToString()))
                 .WithSeparator()
-                .WithContainer(new TextDisplayBuilder($"**Name Changes**\n" +
-                                                      $"`Old Global Name:` {args.GlobalName ?? args.Username}\n" +
-                                                      $"`New Global Name:` {arsg2.GlobalName ?? arsg2.Username}"));
+                .WithContainer(new TextDisplayBuilder(
+                    $"{Format.Bold(strings.LogHeadingNameChanges(guild.Id))}\n" +
+                    strings.LogOldGlobalNameField(guild.Id, args.GlobalName ?? args.Username) +
+                    strings.LogNewGlobalNameField(guild.Id, arsg2.GlobalName ?? arsg2.Username)));
 
             await logChannel.SendMessageAsync(components: globalNameComponents.Build(),
                 flags: MessageFlags.ComponentsV2, allowedMentions: AllowedMentions.None);
@@ -1908,32 +1929,25 @@ public class LogCommandService(
             if (logChannel is null)
                 return;
 
-            var createdType = channel switch
-            {
-                SocketStageChannel => "Stage",
-                SocketVoiceChannel => "Voice",
-                SocketNewsChannel => "News",
-                SocketTextChannel => "Text",
-                SocketCategoryChannel => "Category",
-                _ => "Unknown"
-            };
-
+            var gid = channel.Guild.Id;
             await Task.Delay(500);
             var auditLogs = await GetAuditLogsSafeAsync(channel.Guild, ActionType.ChannelCreated);
-            var entry = auditLogs.FirstOrDefault();
+            var by = Actor(gid, auditLogs.FirstOrDefault());
 
             var components = new ComponentBuilderV2()
                 .WithContainer([
-                    new TextDisplayBuilder($"# {strings.ChannelCreated(channel.Guild.Id)}")
+                    new TextDisplayBuilder($"# {strings.ChannelCreated(gid)}")
                 ], Mewdeko.OkColor)
                 .WithSeparator()
-                .WithContainer(new TextDisplayBuilder($"**Channel Details**\n" +
-                                                      $"`Channel:` <#{channel.Id}> ({channel.Name}) | {channel.Id}\n" +
-                                                      $"`Channel Type:` {createdType}"))
+                .WithContainer(new TextDisplayBuilder(
+                    $"{Format.Bold(strings.LogHeadingChannelDetails(gid))}\n" +
+                    strings.LogChannelLine(gid, channel.Id, channel.Name) +
+                    strings.LogChannelTypeField(gid, ChannelTypeName(gid, channel))))
                 .WithSeparator()
-                .WithContainer(new TextDisplayBuilder($"**Creation Information**\n" +
-                                                      $"`Created By:` {entry?.User.Mention ?? "Unknown"} | {entry?.User.Id.ToString() ?? "N/A"}\n" +
-                                                      $"`Created At:` {channel.CreatedAt:dd/MM/yyyy HH:mm:ss}"));
+                .WithContainer(new TextDisplayBuilder(
+                    $"{Format.Bold(strings.LogHeadingCreationInformation(gid))}\n" +
+                    strings.CreatedByField(gid, by.Mention, by.Id) +
+                    strings.LogCreatedAtField(gid, $"{channel.CreatedAt:dd/MM/yyyy HH:mm:ss}")));
 
             await logChannel.SendMessageAsync(components: components.Build(),
                 flags: MessageFlags.ComponentsV2, allowedMentions: AllowedMentions.None);
@@ -1963,32 +1977,25 @@ public class LogCommandService(
             if (logChannel is null)
                 return;
 
-            var createdType = channel switch
-            {
-                SocketStageChannel => "Stage",
-                SocketVoiceChannel => "Voice",
-                SocketNewsChannel => "News",
-                SocketTextChannel => "Text",
-                SocketCategoryChannel => "Category",
-                _ => "Unknown"
-            };
-
+            var gid = channel.Guild.Id;
             await Task.Delay(500);
             var auditLogs = await GetAuditLogsSafeAsync(channel.Guild, ActionType.ChannelDeleted);
-            var entry = auditLogs.FirstOrDefault();
+            var by = Actor(gid, auditLogs.FirstOrDefault());
 
             var components = new ComponentBuilderV2()
                 .WithContainer([
-                    new TextDisplayBuilder($"# {strings.ChannelDestroyed(channel.Guild.Id)}")
+                    new TextDisplayBuilder($"# {strings.ChannelDestroyed(gid)}")
                 ], Mewdeko.ErrorColor)
                 .WithSeparator()
-                .WithContainer(new TextDisplayBuilder($"**Channel Details**\n" +
-                                                      $"{strings.ChannelLogEntry(channel.Guild.Id, channel.Name, channel.Id)}\n" +
-                                                      $"`Channel Type:` {createdType}"))
+                .WithContainer(new TextDisplayBuilder(
+                    $"{Format.Bold(strings.LogHeadingChannelDetails(gid))}\n" +
+                    $"{strings.ChannelLogEntry(gid, channel.Name, channel.Id)}\n" +
+                    strings.LogChannelTypeField(gid, ChannelTypeName(gid, channel))))
                 .WithSeparator()
-                .WithContainer(new TextDisplayBuilder($"**Deletion Information**\n" +
-                                                      $"`Destroyed By:` {entry?.User.Mention ?? "Unknown"} | {entry?.User.Id.ToString() ?? "N/A"}\n" +
-                                                      $"`Destroyed At:` {DateTime.UtcNow:dd/MM/yyyy HH:mm:ss}"));
+                .WithContainer(new TextDisplayBuilder(
+                    $"{Format.Bold(strings.LogHeadingDeletionInformation(gid))}\n" +
+                    strings.LogDestroyedByField(gid, by.Mention, by.Id) +
+                    strings.LogDestroyedAtField(gid, $"{DateTime.UtcNow:dd/MM/yyyy HH:mm:ss}")));
 
             await logChannel.SendMessageAsync(components: components.Build(),
                 flags: MessageFlags.ComponentsV2, allowedMentions: AllowedMentions.None);
@@ -2022,12 +2029,10 @@ public class LogCommandService(
 
             await Task.Delay(500);
             var audit = await GetAuditLogsSafeAsync(channel.Guild, ActionType.ChannelUpdated);
-            var entry = audit.FirstOrDefault();
-            if (entry == null) return;
+            var by = Actor(channel.Guild.Id, audit.FirstOrDefault());
 
-            var updatedByStr = $"`Updated By:` {entry.User.Mention} | {entry.User.Id}";
-            var channelIdStr =
-                $"`Channel:` <#{channel2.Id}> ({channel2.Name}) | {channel2.Id}"; // Mention current state
+            var updatedByStr = strings.UpdatedByField(channel.Guild.Id, by.Mention, by.Id);
+            var channelIdStr = strings.LogChannelLine(channel.Guild.Id, channel2.Id, channel2.Name).TrimEnd('\n');
             var changed = false;
             var title = "";
             var description = "";
@@ -2107,8 +2112,10 @@ public class LogCommandService(
                     else if (voiceChannel.CategoryId != voiceChannel2.CategoryId)
                     {
                         title = strings.ChannelCategoryUpdated(channel.Guild.Id);
-                        description =
-                            $"{channelIdStr}\n`Old Category:` {(await voiceChannel.GetCategoryAsync())?.Name ?? strings.None(channel.Guild.Id)}\n`New Category:` {(await voiceChannel2.GetCategoryAsync())?.Name ?? strings.None(channel.Guild.Id)}\n{updatedByStr}";
+                        description = strings.LogCategoryChange(channel.Guild.Id, channelIdStr,
+                            (await voiceChannel.GetCategoryAsync())?.Name ?? strings.None(channel.Guild.Id),
+                            (await voiceChannel2.GetCategoryAsync())?.Name ?? strings.None(channel.Guild.Id),
+                            updatedByStr);
                         changed = true;
                     }
                     else if (voiceChannel.VideoQualityMode != voiceChannel2.VideoQualityMode)
@@ -2131,7 +2138,8 @@ public class LogCommandService(
                         new TextDisplayBuilder($"# {title}")
                     ], Mewdeko.OkColor)
                     .WithSeparator()
-                    .WithContainer(new TextDisplayBuilder($"**Channel Update Details**\n{description}"));
+                    .WithContainer(new TextDisplayBuilder(
+                        $"{Format.Bold(strings.LogHeadingChannelUpdateDetails(channel.Guild.Id))}\n{description}"));
 
                 await logChannel.SendMessageAsync(components: components.Build(),
                     flags: MessageFlags.ComponentsV2, allowedMentions: AllowedMentions.None);
@@ -2250,7 +2258,8 @@ public class LogCommandService(
                         new TextDisplayBuilder($"# {title}")
                     ], Mewdeko.OkColor)
                     .WithSeparator()
-                    .WithContainer(new TextDisplayBuilder($"**Voice State Change**\n{description}"));
+                    .WithContainer(new TextDisplayBuilder(
+                        $"{Format.Bold(strings.LogHeadingVoiceStateChange(guildUser.Guild.Id))}\n{description}"));
 
                 await logChannel.SendMessageAsync(components: components.Build(),
                     flags: MessageFlags.ComponentsV2, allowedMentions: AllowedMentions.None);
@@ -2312,12 +2321,13 @@ public class LogCommandService(
                 .WithSeparator()
                 .WithSection([
                     new TextDisplayBuilder(
-                        $"**User Details**\n{strings.UserMutedDesc(guildUser.GuildId, guildUser.Mention, guildUser.Id)}")
+                        $"{Format.Bold(strings.LogHeadingUserDetails(guildUser.GuildId))}\n{strings.UserMutedDesc(guildUser.GuildId, guildUser.Mention, guildUser.Id)}")
                 ], new ThumbnailBuilder(guildUser.RealAvatarUrl().ToString()))
                 .WithSeparator()
-                .WithContainer(new TextDisplayBuilder($"**Moderation Information**\n" +
+                .WithContainer(new TextDisplayBuilder(
+                    $"{Format.Bold(strings.LogHeadingModerationInformation(guildUser.GuildId))}\n" +
                                                       $"{strings.MutedByDesc(guildUser.GuildId, muter.Mention, muter.Id)}" +
-                                                      $"{strings.MuteReasonDesc(guildUser.GuildId, reason ?? "N/A")}"));
+                                                      $"{strings.MuteReasonDesc(guildUser.GuildId, reason ?? strings.NotAvailable(guildUser.GuildId))}"));
 
             await logChannel.SendMessageAsync(components: components.Build(),
                 flags: MessageFlags.ComponentsV2, allowedMentions: AllowedMentions.None);
@@ -2350,12 +2360,13 @@ public class LogCommandService(
                 .WithSeparator()
                 .WithSection([
                     new TextDisplayBuilder(
-                        $"**User Details**\n{strings.UserUnmutedDesc(guildUser.GuildId, guildUser.Mention, guildUser.Id)}")
+                        $"{Format.Bold(strings.LogHeadingUserDetails(guildUser.GuildId))}\n{strings.UserUnmutedDesc(guildUser.GuildId, guildUser.Mention, guildUser.Id)}")
                 ], new ThumbnailBuilder(guildUser.RealAvatarUrl().ToString()))
                 .WithSeparator()
-                .WithContainer(new TextDisplayBuilder($"**Moderation Information**\n" +
+                .WithContainer(new TextDisplayBuilder(
+                    $"{Format.Bold(strings.LogHeadingModerationInformation(guildUser.GuildId))}\n" +
                                                       $"{strings.UnmutedByDesc(guildUser.GuildId, unmuter.Mention, unmuter.Id)}" +
-                                                      $"{strings.MuteReasonDesc(guildUser.GuildId, reason ?? "N/A")}"));
+                                                      $"{strings.MuteReasonDesc(guildUser.GuildId, reason ?? strings.NotAvailable(guildUser.GuildId))}"));
 
             await logChannel.SendMessageAsync(components: components.Build(),
                 flags: MessageFlags.ComponentsV2, allowedMentions: AllowedMentions.None);
@@ -3275,9 +3286,10 @@ public class LogCommandService(
         var gid = after.Guild.Id;
         var text = strings.LogNameChangeField(gid, before.Name, after.Name) + strings.IdField(gid, after.Id);
         if (before.Description != after.Description)
-            text += $"`Description:` {before.Description ?? "N/A"} to {after.Description ?? "N/A"}\n";
+            text += strings.LogDescriptionChangeField(gid, before.Description ?? strings.NotAvailable(gid),
+                after.Description ?? strings.NotAvailable(gid));
         if (!before.Tags.SequenceEqual(after.Tags))
-            text += $"`Tags:` {string.Join(", ", before.Tags)} to {string.Join(", ", after.Tags)}\n";
+            text += strings.LogTagsChangeField(gid, string.Join(", ", before.Tags), string.Join(", ", after.Tags));
 
         await SendLogAsync(channel, new ComponentBuilderV2()
             .WithContainer([
@@ -3512,7 +3524,7 @@ public class LogCommandService(
                     strings.LogInvitesField(gid, invites))
             ], Mewdeko.ErrorColor)
             .WithActionRow([
-                new ButtonBuilder("Jump to Message", style: ButtonStyle.Link, url: message.GetJumpUrl())
+                new ButtonBuilder(strings.LogJumpToMessage(gid), style: ButtonStyle.Link, url: message.GetJumpUrl())
             ]));
     }
 
@@ -3962,18 +3974,24 @@ public class LogCommandService(
                 ], Mewdeko.OkColor);
 
             components.WithSeparator();
-            components.WithTextDisplay("\n**Invite Details**");
+            var gid = invite.Guild.Id;
+            components.WithTextDisplay(Heading(strings.LogHeadingInviteDetails(gid)));
             components.WithTextDisplay(
-                $"`Invite Code:` {invite.Code}\n" +
-                $"`Channel:` <#{invite.Channel.Id}> ({invite.Channel.Name}) | {invite.Channel.Id}\n" +
-                $"`Created By:` {invite.Inviter?.Mention ?? "Unknown"} | {invite.Inviter?.Id.ToString() ?? "N/A"}\n" +
-                $"`Max Uses:` {(invite.MaxUses == 0 ? "Unlimited" : invite.MaxUses.ToString())}\n" +
-                $"`Max Age:` {(invite.MaxAge == 0 ? "Never" : TimeSpan.FromSeconds(invite.MaxAge).ToString(@"dd\.hh\:mm\:ss"))}\n" +
-                $"`Temporary:` {invite.IsTemporary}\n" +
-                $"`Created At:` {invite.CreatedAt:dd/MM/yyyy HH:mm:ss}");
+                strings.LogInviteCodeField(gid, invite.Code) +
+                strings.LogChannelLine(gid, invite.Channel.Id, invite.Channel.Name) +
+                strings.CreatedByField(gid, invite.Inviter?.Mention ?? strings.Unknown(gid),
+                    invite.Inviter?.Id.ToString() ?? strings.NotAvailable(gid)) +
+                strings.LogMaxUsesField(gid,
+                    invite.MaxUses == 0 ? strings.Unlimited(gid) : invite.MaxUses.ToString()) +
+                strings.LogMaxAgeField(gid,
+                    invite.MaxAge == 0
+                        ? strings.LogNever(gid)
+                        : TimeSpan.FromSeconds(invite.MaxAge).ToString(@"dd\.hh\:mm\:ss")) +
+                strings.LogTemporaryField(gid, invite.IsTemporary) +
+                strings.LogCreatedAtField(gid, $"{invite.CreatedAt:dd/MM/yyyy HH:mm:ss}"));
 
             components.WithActionRow([
-                new ButtonBuilder("Copy Invite URL", style: ButtonStyle.Link,
+                new ButtonBuilder(strings.LogCopyInviteUrl(gid), style: ButtonStyle.Link,
                     url: invite.Url)
             ]);
 
@@ -4006,11 +4024,11 @@ public class LogCommandService(
                 ], Mewdeko.ErrorColor);
 
             components.WithSeparator();
-            components.WithTextDisplay("\n**Invite Details**");
+            components.WithTextDisplay(Heading(strings.LogHeadingInviteDetails(channel.Guild.Id)));
             components.WithTextDisplay(
-                $"`Invite Code:` {inviteCode}\n" +
-                $"`Channel:` <#{channel.Id}> ({channel.Name}) | {channel.Id}\n" +
-                $"`Deleted At:` {DateTime.UtcNow:dd/MM/yyyy HH:mm:ss}");
+                strings.LogInviteCodeField(channel.Guild.Id, inviteCode) +
+                strings.LogChannelLine(channel.Guild.Id, channel.Id, channel.Name) +
+                strings.DeletedAtField(channel.Guild.Id, $"{DateTime.UtcNow:dd/MM/yyyy HH:mm:ss}"));
 
             await logChannel.SendMessageAsync(components: components.Build(), flags: MessageFlags.ComponentsV2,
                 allowedMentions: AllowedMentions.None);
@@ -4048,23 +4066,29 @@ public class LogCommandService(
                 ], Mewdeko.ErrorColor);
 
             components.WithSeparator();
-            components.WithTextDisplay("\n**Bulk Deletion Details**");
+            var gid = guildChannel.Guild.Id;
+            components.WithTextDisplay(Heading(strings.LogHeadingBulkDeletionDetails(gid)));
             components.WithTextDisplay(
-                $"`Messages Deleted:` {messages.Count}\n" +
-                $"`Channel:` <#{guildChannel.Id}> ({guildChannel.Name}) | {guildChannel.Id}\n" +
-                $"`Deleted At:` {DateTime.UtcNow:dd/MM/yyyy HH:mm:ss}");
+                strings.LogMessagesDeletedField(gid, messages.Count) +
+                strings.LogChannelLine(gid, guildChannel.Id, guildChannel.Name) +
+                strings.DeletedAtField(gid, $"{DateTime.UtcNow:dd/MM/yyyy HH:mm:ss}"));
 
-            // Count how many messages had content vs were cached
             var cachedMessages = messages.Where(m => m.HasValue).ToList();
             var uncachedCount = messages.Count - cachedMessages.Count;
+            var oldest = cachedMessages.Count > 0
+                ? cachedMessages.Min(m => m.Value.Timestamp).ToString("dd/MM/yyyy HH:mm:ss")
+                : strings.NotAvailable(gid);
+            var newest = cachedMessages.Count > 0
+                ? cachedMessages.Max(m => m.Value.Timestamp).ToString("dd/MM/yyyy HH:mm:ss")
+                : strings.NotAvailable(gid);
 
             components.WithSeparator();
-            components.WithTextDisplay("\n**Message Information**");
+            components.WithTextDisplay(Heading(strings.LogHeadingMessageInformation(gid)));
             components.WithTextDisplay(
-                $"`Cached Messages:` {cachedMessages.Count}\n" +
-                $"`Uncached Messages:` {uncachedCount}\n" +
-                $"`Oldest Cached Message:` {(cachedMessages.Any() ? cachedMessages.Min(m => m.Value.Timestamp).ToString("dd/MM/yyyy HH:mm:ss") : "N/A")}\n" +
-                $"`Newest Cached Message:` {(cachedMessages.Any() ? cachedMessages.Max(m => m.Value.Timestamp).ToString("dd/MM/yyyy HH:mm:ss") : "N/A")}");
+                strings.LogCachedMessagesField(gid, cachedMessages.Count) +
+                strings.LogUncachedMessagesField(gid, uncachedCount) +
+                strings.LogOldestCachedField(gid, oldest) +
+                strings.LogNewestCachedField(gid, newest));
 
             await logChannel.SendMessageAsync(components: components.Build(), flags: MessageFlags.ComponentsV2,
                 allowedMentions: AllowedMentions.None);
@@ -4129,7 +4153,7 @@ public class LogCommandService(
             MessageId = messageId, ChannelId = channelId, GuildId = guildId, ChannelName = channelName
         });
 
-        var emoteKey = emote.ToString() ?? "Unknown";
+        var emoteKey = emote.ToString() ?? strings.Unknown(guildId);
 
         lock (batch)
         {
@@ -4203,35 +4227,37 @@ public class LogCommandService(
 
         var components = new ComponentBuilderV2()
             .WithContainer([
-                new TextDisplayBuilder("# Reaction Events")
+                new TextDisplayBuilder($"# {strings.LogReactionEvents(batch.GuildId)}")
             ], Mewdeko.OkColor);
 
         components.WithSeparator();
-        components.WithTextDisplay("\n**Reaction Summary**");
+        components.WithTextDisplay(Heading(strings.LogHeadingReactionSummary(batch.GuildId)));
 
         var summary =
-            $"`Message:` <#{batch.ChannelId}>: [Jump to Message](https://discord.com/channels/{batch.GuildId}/{batch.ChannelId}/{batch.MessageId})\n" +
-            $"`Channel:` <#{batch.ChannelId}> ({batch.ChannelName}) | {batch.ChannelId}\n" +
-            $"`Total Added:` {batch.TotalAdded}\n" +
-            $"`Total Removed:` {batch.TotalRemoved}";
+            strings.LogReactionMessageField(batch.GuildId, batch.ChannelId,
+                $"https://discord.com/channels/{batch.GuildId}/{batch.ChannelId}/{batch.MessageId}") +
+            strings.LogChannelLine(batch.GuildId, batch.ChannelId, batch.ChannelName) +
+            strings.LogTotalAddedField(batch.GuildId, batch.TotalAdded) +
+            strings.LogTotalRemovedField(batch.GuildId, batch.TotalRemoved);
         components.WithTextDisplay(summary);
 
-        // Show detailed breakdown if there are changes
         if (batch.ReactionsAdded.Any())
         {
             components.WithSeparator();
-            components.WithTextDisplay("\n**Reactions Added**");
+            components.WithTextDisplay(Heading(strings.LogHeadingReactionsAdded(batch.GuildId)));
             var addedDetails = string.Join("\n", batch.ReactionsAdded.Select(kvp =>
-                $"`{kvp.Key}`: {kvp.Value.Count} users ({string.Join(", ", kvp.Value.Select(u => $"<@{u}>"))})"));
+                strings.LogReactionUsersLine(batch.GuildId, kvp.Key, kvp.Value.Count,
+                    string.Join(", ", kvp.Value.Select(u => $"<@{u}>")))));
             components.WithTextDisplay(addedDetails.TrimTo(1000));
         }
 
         if (batch.ReactionsRemoved.Any())
         {
             components.WithSeparator();
-            components.WithTextDisplay("\n**Reactions Removed**");
+            components.WithTextDisplay(Heading(strings.LogHeadingReactionsRemoved(batch.GuildId)));
             var removedDetails = string.Join("\n", batch.ReactionsRemoved.Select(kvp =>
-                $"`{kvp.Key}`: {kvp.Value.Count} users ({string.Join(", ", kvp.Value.Select(u => $"<@{u}>"))})"));
+                strings.LogReactionUsersLine(batch.GuildId, kvp.Key, kvp.Value.Count,
+                    string.Join(", ", kvp.Value.Select(u => $"<@{u}>")))));
             components.WithTextDisplay(removedDetails.TrimTo(1000));
         }
 
