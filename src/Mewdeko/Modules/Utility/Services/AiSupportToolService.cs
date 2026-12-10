@@ -183,6 +183,20 @@ public partial class AiSupportToolService : INService
     }
 
     /// <summary>
+    ///     Adds a line to the system prompt that names the member asking.
+    /// </summary>
+    /// <param name="system">The server's system prompt, if it has one.</param>
+    /// <param name="username">The asking member's username.</param>
+    /// <param name="userId">The asking member's ID.</param>
+    /// <returns>The system prompt followed by the line about the member.</returns>
+    public static string WithAsker(string? system, string username, ulong userId)
+    {
+        var asker =
+            $"The member asking is {username} (ID {userId}). Messages by {username} in search results are their own, so never point them to themselves.";
+        return string.IsNullOrWhiteSpace(system) ? asker : $"{system}\n\n{asker}";
+    }
+
+    /// <summary>
     ///     Reads the stored list of sites the assistant may read.
     /// </summary>
     /// <param name="stored">The stored value.</param>

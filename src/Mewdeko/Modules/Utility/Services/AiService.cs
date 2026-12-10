@@ -379,7 +379,8 @@ public class AiService : INService
         {
             var asker = userMsg.Author as SocketGuildUser;
             var tools = supportTools.BuildTools(config, asker != null);
-            var system = ClaudeClient.SystemPrompt(messagesToSend);
+            var system = AiSupportToolService.WithAsker(ClaudeClient.SystemPrompt(messagesToSend),
+                userMsg.Author.Username, userMsg.Author.Id);
             var turnMessages = ClaudeClient.ToRequestMessages(messagesToSend);
 
             for (var round = 0; round < MaxToolRounds; round++)

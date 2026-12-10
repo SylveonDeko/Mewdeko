@@ -255,6 +255,16 @@ public class AiSupportToolTests
         Assert.That(history.Select(m => m.Id), Is.EqualTo(new[] { 3, 5, 6, 7 }));
     }
 
+    [Test]
+    public void SystemPromptNamesTheAskingMember()
+    {
+        var withPrompt = AiSupportToolService.WithAsker("Help with Linux.", "techflash", 42);
+        var alone = AiSupportToolService.WithAsker(" ", "techflash", 42);
+
+        Assert.That(withPrompt, Does.StartWith("Help with Linux.\n\nThe member asking is techflash (ID 42)."));
+        Assert.That(alone, Does.StartWith("The member asking is techflash (ID 42)."));
+    }
+
     private static IEnumerable<string?> Names(JsonArray tools)
     {
         return tools.Select(tool => (string?)tool!["name"]);
