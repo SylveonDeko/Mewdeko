@@ -41,7 +41,7 @@ public partial class SlashRoleManagement
     ///     Slash commands for role requests, plus the handlers for the buttons and menu on a reply.
     /// </summary>
     [Group("requests", "Offer a role when a member asks for it in chat")]
-    public class SlashRoleRequests : MewdekoSlashModuleBase<RoleRequestService>
+    public class SlashRoleRequests(RoleRequestAi assistant) : MewdekoSlashModuleBase<RoleRequestService>
     {
         /// <summary>
         ///     Turns role requests on or off.
@@ -57,6 +57,28 @@ public partial class SlashRoleManagement
             await ConfirmAsync(enabled
                 ? Strings.RolerequestToggleOn(ctx.Guild.Id)
                 : Strings.RolerequestToggleOff(ctx.Guild.Id));
+        }
+
+        /// <summary>
+        ///     Chooses whether the server's Anthropic model picks a role when a member describes one without naming it.
+        /// </summary>
+        /// <param name="enabled">Whether the assistant is used.</param>
+        [SlashCommand("ai", "Uses your AI chat model to find a role from a description")]
+        [RequireContext(ContextType.Guild)]
+        [SlashUserPerm(GuildPermission.ManageRoles)]
+        [CheckPermissions]
+        public async Task Ai(bool enabled)
+        {
+            if (enabled && !await assistant.IsAvailableAsync(ctx.Guild.Id))
+            {
+                await ErrorAsync(Strings.RolerequestAiUnavailable(ctx.Guild.Id));
+                return;
+            }
+
+            await Service.UpdateAsync(ctx.Guild.Id, x => x.UseAi = enabled);
+            await ConfirmAsync(enabled
+                ? Strings.RolerequestAiOn(ctx.Guild.Id)
+                : Strings.RolerequestAiOff(ctx.Guild.Id));
         }
 
         /// <summary>
@@ -116,6 +138,25 @@ public partial class SlashRoleManagement
             await ConfirmAsync(listen
                 ? Strings.RolerequestChannelAdded(ctx.Guild.Id, channel.Mention)
                 : Strings.RolerequestChannelRemoved(ctx.Guild.Id, channel.Mention));
+        }
+
+        /// <summary>
+        ///     Chooses the staff channel that receives members' ideas for new roles.
+        /// </summary>
+        /// <param name="channel">The staff channel, or nothing to stop taking ideas.</param>
+        [SlashCommand("ideas", "Chooses the staff channel for members' new role ideas")]
+        [RequireContext(ContextType.Guild)]
+        [SlashUserPerm(GuildPermission.ManageRoles)]
+        [CheckPermissions]
+        public async Task Ideas(
+            [Summary("channel", "The staff channel, or leave empty to stop taking ideas")]
+            ITextChannel? channel = null)
+        {
+            await Service.UpdateAsync(ctx.Guild.Id, x => x.IdeaChannelId = channel?.Id);
+
+            await ConfirmAsync(channel is null
+                ? Strings.RolerequestIdeasOff(ctx.Guild.Id)
+                : Strings.RolerequestIdeasChannel(ctx.Guild.Id, channel.Mention));
         }
 
         /// <summary>
@@ -229,7 +270,12 @@ public partial class SlashRoleManagement
                 .AddField(Strings.RolerequestShowSources(ctx.Guild.Id),
                     Strings.RolerequestSources(ctx.Guild.Id, OnOff(config.UseSelfAssignable),
                         OnOff(config.UseRoleMenus), OnOff(config.UseReactionRoles), OnOff(config.UseOnboarding)))
-                .AddField(Strings.RolerequestShowLimits(ctx.Guild.Id), LimitsText(config));
+                .AddField(Strings.RolerequestShowLimits(ctx.Guild.Id), LimitsText(config))
+                .AddField(Strings.RolerequestShowIdeas(ctx.Guild.Id),
+                    config.IdeaChannelId is { } ideas
+                        ? MentionUtils.MentionChannel(ideas)
+                        : Strings.RolerequestOffWord(ctx.Guild.Id), true)
+                .AddField(Strings.RolerequestShowAi(ctx.Guild.Id), OnOff(config.UseAi), true);
             await RespondAsync(embed: embed.Build(), ephemeral: true);
         }
 

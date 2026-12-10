@@ -125,6 +125,19 @@ public class RoleRequestSetting
     public int? EmbedColor { get; set; }
 
     /// <summary>
+    ///     Gets or sets the staff channel that receives ideas for new roles, or null to ignore them.
+    /// </summary>
+    [Column("IdeaChannelId")]
+    public ulong? IdeaChannelId { get; set; }
+
+    /// <summary>
+    ///     Gets or sets whether the server's Anthropic model picks a role when a message describes one without
+    ///     naming it.
+    /// </summary>
+    [Column("UseAi")]
+    public bool UseAi { get; set; }
+
+    /// <summary>
     ///     Gets or sets when the row was created.
     /// </summary>
     [Column("DateAdded")]

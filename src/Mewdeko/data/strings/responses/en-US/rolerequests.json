@@ -41,5 +41,20 @@
   "rolerequest_show_limits": "Limits",
   "rolerequest_show_no_channels": "None",
   "rolerequest_on": "On",
-  "rolerequest_off_word": "Off"
+  "rolerequest_off_word": "Off",
+  "rolerequest_list_available_title": "Roles you can pick",
+  "rolerequest_list_available_none": "You already have every role you can pick here.",
+  "rolerequest_list_mine_title": "Your roles",
+  "rolerequest_list_mine_none": "You don't have any of the roles you can pick here yet.",
+  "rolerequest_list_more": "And {0} more.",
+  "rolerequest_idea_title": "New role idea",
+  "rolerequest_idea_text": "{0} asked for a {1} role.\n{2}",
+  "rolerequest_idea_sent": "I passed your idea for a {0} role to the staff.",
+  "rolerequest_ideas_channel": "New role ideas go to {0}.",
+  "rolerequest_ideas_off": "I'll no longer pass on new role ideas.",
+  "rolerequest_show_ideas": "New role ideas",
+  "rolerequest_ai_on": "I'll use your AI chat model when a member describes a role without naming it.",
+  "rolerequest_ai_off": "I'll no longer use AI for role requests.",
+  "rolerequest_ai_unavailable": "Set up AI chat with the Anthropic provider first.",
+  "rolerequest_show_ai": "AI"
 }

@@ -95,6 +95,8 @@ public static class RoleRequestRules
             EmbedTitle = source.EmbedTitle,
             EmbedDescription = source.EmbedDescription,
             EmbedColor = source.EmbedColor,
+            IdeaChannelId = source.IdeaChannelId,
+            UseAi = source.UseAi,
             DateAdded = source.DateAdded
         };
     }

@@ -40,9 +40,12 @@ public sealed class RoleRequestMatcher
     private const int MaxTokens = 60;
     private const int MaxFirstGap = 8;
     private const int MaxLaterGap = 4;
+    private const int MaxSuggestedWords = 4;
 
     private readonly RoleIntentDetector detector;
     private readonly HashSet<string> followWords;
+    private readonly HashSet<string> roleWords;
+    private readonly HashSet<string> suggestFillers;
 
     /// <summary>
     ///     Initializes a new instance of the <see cref="RoleRequestMatcher" /> class.
@@ -52,6 +55,8 @@ public sealed class RoleRequestMatcher
     {
         detector = new RoleIntentDetector(sets);
         followWords = sets.SelectMany(x => x.FollowWords).ToHashSet();
+        roleWords = sets.SelectMany(x => x.RoleWords).ToHashSet();
+        suggestFillers = sets.SelectMany(x => x.SuggestFillers).ToHashSet();
     }
 
     /// <summary>
@@ -77,6 +82,31 @@ public sealed class RoleRequestMatcher
         return found.Intent == RoleRequestIntent.None
             ? null
             : new RoleRequestIntentMatch(found.Intent, tokens, found.End);
+    }
+
+    /// <summary>
+    ///     Reads the name of a proposed role, the words between the proposal phrase and the word "role", so "could we
+    ///     add a stargazing role" gives "stargazing". A name holds one to four words and no filler such as "me" or "to".
+    /// </summary>
+    /// <param name="request">The proposal phrase found by <see cref="DetectIntent" />.</param>
+    /// <returns>The proposed name in lower case, or null when the message does not name one.</returns>
+    public string? FindSuggestedName(RoleRequestIntentMatch request)
+    {
+        var tokens = request.Tokens;
+        var start = request.End;
+        while (start < tokens.Length && suggestFillers.Contains(tokens[start]))
+            start++;
+
+        var end = start;
+        while (end < tokens.Length && !roleWords.Contains(tokens[end]))
+            end++;
+
+        var length = end - start;
+        if (end == tokens.Length || length is < 1 or > MaxSuggestedWords)
+            return null;
+
+        var name = tokens[start..end];
+        return name.Any(RoleRequestText.Stopwords.Contains) ? null : string.Join(' ', name);
     }
 
     /// <summary>

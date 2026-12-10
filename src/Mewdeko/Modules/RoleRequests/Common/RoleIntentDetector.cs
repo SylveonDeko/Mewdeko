@@ -30,6 +30,12 @@ public sealed class RoleIntentDetector
                 Add(phrase, RoleRequestIntent.Get);
             foreach (var phrase in set.Remove)
                 Add(phrase, RoleRequestIntent.Remove);
+            foreach (var phrase in set.ListAvailable)
+                Add(phrase, RoleRequestIntent.ListAvailable);
+            foreach (var phrase in set.ListMine)
+                Add(phrase, RoleRequestIntent.ListMine);
+            foreach (var phrase in set.Suggest)
+                Add(phrase, RoleRequestIntent.Suggest);
             foreach (var word in set.ReportedSpeech)
                 reportedSpeech.Add(word);
         }

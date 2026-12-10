@@ -271,6 +271,69 @@ public class RoleRequestMatcherTests
         });
     }
 
+    [TestCase("what roles can I pick?", RoleRequestIntent.ListAvailable)]
+    [TestCase("What roles are there", RoleRequestIntent.ListAvailable)]
+    [TestCase("which roles can i get here", RoleRequestIntent.ListAvailable)]
+    [TestCase("hey what roles do you have", RoleRequestIntent.ListAvailable)]
+    [TestCase("what roles do I have?", RoleRequestIntent.ListMine)]
+    [TestCase("show me my roles", RoleRequestIntent.ListMine)]
+    [TestCase("what are my roles", RoleRequestIntent.ListMine)]
+    [TestCase("could we add a stargazing role", RoleRequestIntent.Suggest)]
+    [TestCase("can I get the orange role", RoleRequestIntent.Get)]
+    public void ListAndIdeaPhrasesAreTheirOwnIntents(string text, RoleRequestIntent expected)
+    {
+        Assert.That(Matcher.DetectIntent(text)?.Intent, Is.EqualTo(expected), text);
+    }
+
+    [TestCase("she asked what roles can I pick")]
+    [TestCase("what roles")]
+    [TestCase("my roles are great")]
+    public void OtherTalkAboutRolesIsNotAListRequest(string text)
+    {
+        Assert.That(Matcher.DetectIntent(text), Is.Null, text);
+    }
+
+    [TestCase("Could we add a Stargazing role?", "stargazing")]
+    [TestCase("can we have a new movie night role please", "movie night")]
+    [TestCase("please add an Artist role", "artist")]
+    [TestCase("we should have the book club role", "book club")]
+    public void AnIdeaNamesTheRoleBeforeTheWordRole(string text, string expected)
+    {
+        var request = Matcher.DetectIntent(text);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(request!.Intent, Is.EqualTo(RoleRequestIntent.Suggest), text);
+            Assert.That(Matcher.FindSuggestedName(request), Is.EqualTo(expected), text);
+        });
+    }
+
+    [TestCase("can we get some food")]
+    [TestCase("could you add me to the vip role")]
+    [TestCase("can we have a role")]
+    [TestCase("can we add a really very long and winding role")]
+    [TestCase("could we add a stargazing channel")]
+    public void AnIdeaWithoutAUsableNameIsIgnored(string text)
+    {
+        var request = Matcher.DetectIntent(text);
+
+        Assert.That(request is null || request.Intent != RoleRequestIntent.Suggest ||
+                    Matcher.FindSuggestedName(request) is null, Is.True, text);
+    }
+
+    [Test]
+    public void AnIdeaForARoleThatExistsFindsThatRole()
+    {
+        var request = Matcher.DetectIntent("can we get the orange role");
+        var named = Matcher.FindRoles(request! with { Intent = RoleRequestIntent.Get }, Index());
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(request!.Intent, Is.EqualTo(RoleRequestIntent.Suggest));
+            Assert.That(named!.AllowedRoleIds, Is.EqualTo(new[] { Orange }));
+        });
+    }
+
     [Test]
     public void AnotherLanguageIsOneMoreSet()
     {

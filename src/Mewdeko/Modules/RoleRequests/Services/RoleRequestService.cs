@@ -42,6 +42,7 @@ public class RoleRequestService : INService
     private readonly SelfAssignedRolesService selfAssigned;
     private readonly GeneratedBotStrings strings;
     private readonly XpService xp;
+    private readonly RoleRequestAi assistant;
 
     /// <summary>
     ///     Initializes a new instance of the <see cref="RoleRequestService" /> class.
@@ -55,11 +56,12 @@ public class RoleRequestService : INService
     /// <param name="reactionRoles">The reaction role service.</param>
     /// <param name="guildSettings">The guild settings service.</param>
     /// <param name="xp">The XP service, for level requirements.</param>
+    /// <param name="assistant">Picks roles from a description with the server's Anthropic model.</param>
     /// <param name="logger">The logger instance.</param>
     public RoleRequestService(DiscordShardedClient client, IDataConnectionFactory dbFactory,
         EventHandler eventHandler, GeneratedBotStrings strings, SelfAssignedRolesService selfAssigned,
         RoleMenuService roleMenus, RoleCommandsService reactionRoles, GuildSettingsService guildSettings,
-        XpService xp, ILogger<RoleRequestService> logger)
+        XpService xp, RoleRequestAi assistant, ILogger<RoleRequestService> logger)
     {
         this.client = client;
         this.dbFactory = dbFactory;
@@ -69,6 +71,7 @@ public class RoleRequestService : INService
         this.reactionRoles = reactionRoles;
         this.guildSettings = guildSettings;
         this.xp = xp;
+        this.assistant = assistant;
         this.logger = logger;
         onboarding = new OnboardingRoleCache(FetchOnboardingAsync, TimeProvider.System, OnboardingLifetime,
             OnboardingFailureLifetime);
@@ -293,31 +296,20 @@ public class RoleRequestService : INService
                 return;
 
             var request = matcher.DetectIntent(message.Content);
-            if (request is null)
+            if (request is null && !config.Row.UseAi)
                 return;
 
             var index = await GetIndexAsync(channel.Guild, config);
-            var analysis = matcher.FindRoles(request, index.Names);
-            if (analysis is null)
-                return;
-
-            var offerable = analysis.AllowedRoleIds
-                .Where(id => index.Allowed.ContainsKey(id) && channel.Guild.GetRole(id) is not null)
-                .Take(MaxOffers)
-                .ToList();
-            if (offerable.Count == 0 && !(config.Row.ReplyWhenNotAssignable && analysis.BlockedRoleIds.Count > 0))
-                return;
-
-            var verdict = limiter.TryAcquire(guildId, channel.Id, member.Id, RoleRequestRules.LimitsOf(config.Row));
-            if (verdict != RoleRequestVerdict.Allowed)
-                return;
-
-            if (!channel.Guild.CurrentUser.GetPermissions(channel).SendMessages)
-                return;
-
-            var reply = offerable.Count == 0
-                ? await SendNotAssignableAsync(channel, message, analysis.BlockedRoleIds)
-                : await SendOfferAsync(channel, message, member, config.Row, analysis.Intent, offerable);
+            var reply = request?.Intent switch
+            {
+                null => null,
+                RoleRequestIntent.ListAvailable or RoleRequestIntent.ListMine =>
+                    await AnswerListAsync(channel, message, member, config, index,
+                        request.Intent == RoleRequestIntent.ListMine),
+                RoleRequestIntent.Suggest => await AnswerIdeaAsync(channel, message, member, config, index, request),
+                _ => await AnswerRequestAsync(channel, message, member, config, index, request)
+            };
+            reply ??= await AnswerWithAssistantAsync(channel, message, member, config, index);
 
             if (reply is not null && config.Row.DeleteAfterSeconds > 0)
                 _ = DeleteLaterAsync(reply, config.Row.DeleteAfterSeconds);
@@ -326,6 +318,141 @@ public class RoleRequestService : INService
         {
             logger.LogWarning(ex, "Role request failed in {ChannelId}", message.Channel.Id);
         }
+    }
+
+    private bool CanReply(SocketTextChannel channel, SocketGuildUser member, RoleRequestConfig config)
+    {
+        var verdict = limiter.TryAcquire(channel.Guild.Id, channel.Id, member.Id,
+            RoleRequestRules.LimitsOf(config.Row));
+        return verdict == RoleRequestVerdict.Allowed &&
+               channel.Guild.CurrentUser.GetPermissions(channel).SendMessages;
+    }
+
+    private static MessageReference ReplyTo(SocketTextChannel channel, SocketUserMessage message)
+    {
+        return new MessageReference(message.Id, channel.Id, channel.Guild.Id, false);
+    }
+
+    private async Task<IUserMessage?> AnswerRequestAsync(SocketTextChannel channel, SocketUserMessage message,
+        SocketGuildUser member, RoleRequestConfig config, GuildIndex index, RoleRequestIntentMatch request)
+    {
+        var analysis = matcher.FindRoles(request, index.Names);
+        if (analysis is null)
+            return null;
+
+        var offerable = analysis.AllowedRoleIds
+            .Where(id => index.Allowed.ContainsKey(id) && channel.Guild.GetRole(id) is not null)
+            .Take(MaxOffers)
+            .ToList();
+        if (offerable.Count == 0 && !(config.Row.ReplyWhenNotAssignable && analysis.BlockedRoleIds.Count > 0))
+            return null;
+
+        if (!CanReply(channel, member, config))
+            return null;
+
+        return offerable.Count == 0
+            ? await SendNotAssignableAsync(channel, message, analysis.BlockedRoleIds)
+            : await SendOfferAsync(channel, message, member, config.Row, analysis.Intent, offerable);
+    }
+
+    private async Task<IUserMessage?> AnswerListAsync(SocketTextChannel channel, SocketUserMessage message,
+        SocketGuildUser member, RoleRequestConfig config, GuildIndex index, bool mine)
+    {
+        var guild = channel.Guild;
+        var held = member.Roles.Select(x => x.Id).ToHashSet();
+        var roles = index.Allowed.Keys
+            .Select(guild.GetRole)
+            .Where(role => role is not null && held.Contains(role.Id) == mine)
+            .OrderByDescending(role => role.Position)
+            .ToList();
+
+        if (!CanReply(channel, member, config))
+            return null;
+
+        if (roles.Count == 0)
+        {
+            var none = mine ? strings.RolerequestListMineNone(guild.Id) : strings.RolerequestListAvailableNone(guild.Id);
+            return await channel.SendMessageAsync(none, allowedMentions: AllowedMentions.None,
+                messageReference: ReplyTo(channel, message));
+        }
+
+        var offers = roles.Take(MaxOffers).Select(role => new RoleOffer(role.Id, mine, false)).ToList();
+        var lines = new List<string>
+        {
+            string.Join(", ", offers.Select(x => MentionUtils.MentionRole(x.RoleId)))
+        };
+        if (roles.Count > offers.Count)
+            lines.Add(strings.RolerequestListMore(guild.Id, roles.Count - offers.Count));
+
+        var builder = new EmbedBuilder()
+            .WithTitle(mine ? strings.RolerequestListMineTitle(guild.Id) : strings.RolerequestListAvailableTitle(guild.Id))
+            .WithDescription(string.Join('\n', lines));
+
+        return await channel.SendMessageAsync(embed: WithColor(builder, guild, config.Row).Build(),
+            components: BuildComponents(guild, member.Id, offers), allowedMentions: AllowedMentions.None,
+            messageReference: ReplyTo(channel, message));
+    }
+
+    private async Task<IUserMessage?> AnswerIdeaAsync(SocketTextChannel channel, SocketUserMessage message,
+        SocketGuildUser member, RoleRequestConfig config, GuildIndex index, RoleRequestIntentMatch request)
+    {
+        var asRequest = request with { Intent = RoleRequestIntent.Get };
+        if (matcher.FindRoles(asRequest, index.Names) is not null)
+            return await AnswerRequestAsync(channel, message, member, config, index, asRequest);
+
+        var guild = channel.Guild;
+        if (config.Row.IdeaChannelId is not { } staffId || guild.GetTextChannel(staffId) is not { } staff)
+            return null;
+
+        var name = matcher.FindSuggestedName(request);
+        if (name is null)
+            return null;
+
+        var botPermissions = guild.CurrentUser.GetPermissions(staff);
+        if (!botPermissions.SendMessages || !botPermissions.EmbedLinks || !CanReply(channel, member, config))
+            return null;
+
+        var idea = new EmbedBuilder()
+            .WithTitle(strings.RolerequestIdeaTitle(guild.Id))
+            .WithDescription(strings.RolerequestIdeaText(guild.Id, member.Mention, Format.Bold(name),
+                message.GetJumpUrl()));
+        await staff.SendMessageAsync(embed: WithColor(idea, guild, config.Row).Build(),
+            allowedMentions: AllowedMentions.None);
+
+        return await channel.SendMessageAsync(strings.RolerequestIdeaSent(guild.Id, Format.Bold(name)),
+            allowedMentions: AllowedMentions.None, messageReference: ReplyTo(channel, message));
+    }
+
+    private async Task<IUserMessage?> AnswerWithAssistantAsync(SocketTextChannel channel, SocketUserMessage message,
+        SocketGuildUser member, RoleRequestConfig config, GuildIndex index)
+    {
+        var content = message.Content;
+        if (!config.Row.UseAi || string.IsNullOrWhiteSpace(content) ||
+            content.Length > RoleRequestMatcher.MaxMessageLength ||
+            !RoleRequestAiText.Mentions(RoleRequestText.Tokenize(RoleRequestText.StripQuoted(content))))
+            return null;
+
+        var guild = channel.Guild;
+        var roles = index.Allowed.Keys
+            .Select(guild.GetRole)
+            .Where(role => role is not null)
+            .OrderByDescending(role => role.Position)
+            .Take(RoleRequestAiText.MaxRoles)
+            .Select(role => new RoleRequestAiRole(role.Id, role.Name, index.Keywords.GetValueOrDefault(role.Id) ?? []))
+            .ToList();
+        if (roles.Count == 0 || !CanReply(channel, member, config))
+            return null;
+
+        var picked = await assistant.PickAsync(guild.Id, roles, content);
+        var offerable = picked.Where(id => guild.GetRole(id) is not null).ToList();
+        return offerable.Count == 0
+            ? null
+            : await SendOfferAsync(channel, message, member, config.Row, RoleRequestIntent.Get, offerable);
+    }
+
+    private static EmbedBuilder WithColor(EmbedBuilder builder, SocketGuild guild, RoleRequestSetting config)
+    {
+        return config.EmbedColor is { } color ? builder.WithColor(new Color((uint)color)) : builder.WithOkColor(guild.Id);
     }
 
     private async Task<IUserMessage?> SendNotAssignableAsync(SocketTextChannel channel, SocketUserMessage message,
@@ -403,11 +530,7 @@ public class RoleRequestService : INService
         var builder = new EmbedBuilder()
             .WithTitle(title.TrimTo(256, true))
             .WithDescription(string.Join('\n', lines).TrimTo(4096, true));
-        if (config.EmbedColor is { } color)
-            builder.WithColor(new Color((uint)color));
-        else
-            builder.WithOkColor(guild.Id);
-        return builder.Build();
+        return WithColor(builder, guild, config).Build();
 
         void AddLine(List<string> target, IEnumerable<RoleOffer> subset, Func<string, string> text)
         {
@@ -509,7 +632,7 @@ public class RoleRequestService : INService
             candidates.Add(new RoleCandidate(role.Id, role.Name, keywords.GetValueOrDefault(role.Id) ?? [], isAllowed));
         }
 
-        return new GuildIndex(RoleNameIndex.Build(candidates), allowed);
+        return new GuildIndex(RoleNameIndex.Build(candidates), allowed, keywords);
     }
 
     private Task OnRoleChanged(SocketRole role)
@@ -848,7 +971,10 @@ public class RoleRequestService : INService
 
     private sealed record IndexEntry(Task<GuildIndex> Task, DateTimeOffset ExpiresAt);
 
-    private sealed record GuildIndex(RoleNameIndex Names, Dictionary<ulong, List<RoleSourceRef>> Allowed);
+    private sealed record GuildIndex(
+        RoleNameIndex Names,
+        Dictionary<ulong, List<RoleSourceRef>> Allowed,
+        Dictionary<ulong, List<string>> Keywords);
 
     private sealed record PressResult(string Line, bool Settled);
 

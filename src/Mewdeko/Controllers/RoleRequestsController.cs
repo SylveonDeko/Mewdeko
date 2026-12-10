@@ -15,6 +15,7 @@ namespace Mewdeko.Controllers;
 [Authorize("ApiKeyPolicy")]
 public class RoleRequestsController(
     RoleRequestService service,
+    RoleRequestAi assistant,
     DiscordShardedClient client,
     IDashboardAuditContext auditContext) : Controller
 {
@@ -25,7 +26,7 @@ public class RoleRequestsController(
     [HttpGet]
     public async Task<IActionResult> Get(ulong guildId)
     {
-        return Ok(ToDto(await service.GetSettingsAsync(guildId)));
+        return Ok(ToDto(await service.GetSettingsAsync(guildId), await assistant.IsAvailableAsync(guildId)));
     }
 
     /// <summary>
@@ -36,7 +37,8 @@ public class RoleRequestsController(
     [HttpPost]
     public async Task<IActionResult> Update(ulong guildId, [FromBody] RoleRequestSettingsDto request)
     {
-        auditContext.RecordBefore(ToDto(await service.GetSettingsAsync(guildId)));
+        var aiAvailable = await assistant.IsAvailableAsync(guildId);
+        auditContext.RecordBefore(ToDto(await service.GetSettingsAsync(guildId), aiAvailable));
 
         var saved = await service.UpdateAsync(guildId, x =>
         {
@@ -57,9 +59,11 @@ public class RoleRequestsController(
             x.EmbedTitle = request.EmbedTitle;
             x.EmbedDescription = request.EmbedDescription;
             x.EmbedColor = request.EmbedColor;
+            x.IdeaChannelId = request.IdeaChannelId is > 0 ? request.IdeaChannelId : null;
+            x.UseAi = request.UseAi;
         });
 
-        var after = ToDto(saved);
+        var after = ToDto(saved, aiAvailable);
         auditContext.RecordAfter(after);
         return Ok(after);
     }
@@ -126,7 +130,7 @@ public class RoleRequestsController(
         };
     }
 
-    private static RoleRequestSettingsDto ToDto(RoleRequestSetting setting)
+    private static RoleRequestSettingsDto ToDto(RoleRequestSetting setting, bool aiAvailable)
     {
         return new RoleRequestSettingsDto
         {
@@ -146,7 +150,10 @@ public class RoleRequestsController(
             DeleteAfterSeconds = setting.DeleteAfterSeconds,
             EmbedTitle = setting.EmbedTitle,
             EmbedDescription = setting.EmbedDescription,
-            EmbedColor = setting.EmbedColor
+            EmbedColor = setting.EmbedColor,
+            IdeaChannelId = setting.IdeaChannelId,
+            UseAi = setting.UseAi,
+            AiAvailable = aiAvailable
         };
     }
 }

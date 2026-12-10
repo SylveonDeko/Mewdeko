@@ -89,6 +89,21 @@ public class RoleRequestSettingsDto
     ///     The embed color as an RGB number, or null for the server color.
     /// </summary>
     public int? EmbedColor { get; set; }
+
+    /// <summary>
+    ///     The staff channel that receives ideas for new roles, or null to ignore them.
+    /// </summary>
+    public ulong? IdeaChannelId { get; set; }
+
+    /// <summary>
+    ///     Whether the server's Anthropic model picks a role when a message describes one without naming it.
+    /// </summary>
+    public bool UseAi { get; set; }
+
+    /// <summary>
+    ///     Whether the server has an Anthropic key and model saved in its AI chat settings. Read only.
+    /// </summary>
+    public bool AiAvailable { get; set; }
 }
 
 /// <summary>

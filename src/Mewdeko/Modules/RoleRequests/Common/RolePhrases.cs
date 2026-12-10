@@ -18,7 +18,22 @@ public enum RoleRequestIntent
     /// <summary>
     ///     The member wants a role taken off.
     /// </summary>
-    Remove
+    Remove,
+
+    /// <summary>
+    ///     The member wants to know which roles they can pick.
+    /// </summary>
+    ListAvailable,
+
+    /// <summary>
+    ///     The member wants to know which of those roles they hold.
+    /// </summary>
+    ListMine,
+
+    /// <summary>
+    ///     The member proposes a role the server does not have.
+    /// </summary>
+    Suggest
 }
 
 /// <summary>
@@ -35,7 +50,34 @@ public sealed record RolePhraseSet(
     IReadOnlyList<string> Get,
     IReadOnlyList<string> Remove,
     IReadOnlyList<string> ReportedSpeech,
-    IReadOnlyList<string> FollowWords);
+    IReadOnlyList<string> FollowWords)
+{
+    /// <summary>
+    ///     Gets the phrases that ask which roles can be picked.
+    /// </summary>
+    public IReadOnlyList<string> ListAvailable { get; init; } = [];
+
+    /// <summary>
+    ///     Gets the phrases that ask which roles the member holds.
+    /// </summary>
+    public IReadOnlyList<string> ListMine { get; init; } = [];
+
+    /// <summary>
+    ///     Gets the phrases that open a proposal for a new role, such as "could we add" in "could we add a Stargazing
+    ///     role".
+    /// </summary>
+    public IReadOnlyList<string> Suggest { get; init; } = [];
+
+    /// <summary>
+    ///     Gets the words skipped between a proposal phrase and the role's name.
+    /// </summary>
+    public IReadOnlyList<string> SuggestFillers { get; init; } = [];
+
+    /// <summary>
+    ///     Gets the words that end a proposed role's name.
+    /// </summary>
+    public IReadOnlyList<string> RoleWords { get; init; } = [];
+}
 
 /// <summary>
 ///     The phrase lists the role request matcher uses. Another language is one more set added to <see cref="All" />.
@@ -68,7 +110,29 @@ public static class RolePhrases
         [
             "role", "roles", "rank", "ranks", "please", "pls", "plz", "thanks", "thank", "thx", "ty", "and", "or",
             "too", "also", "here", "now", "again", "back", "in", "on", "for", "as", "with"
-        ]);
+        ])
+    {
+        ListAvailable =
+        [
+            "what roles can i get", "what roles can i pick", "what roles can i have", "what roles can i choose",
+            "what roles are there", "what roles are available", "what roles do you have", "which roles can i get",
+            "which roles can i pick", "which roles can i have", "which roles can i choose", "which roles are there",
+            "which roles are available", "list the roles", "show me the roles"
+        ],
+        ListMine =
+        [
+            "what roles do i have", "which roles do i have", "what roles have i got", "what are my roles",
+            "list my roles", "show my roles", "show me my roles"
+        ],
+        Suggest =
+        [
+            "can we have", "could we have", "can we get", "could we get", "can we add", "could we add", "can you add",
+            "could you add", "can you make", "could you make", "please add", "we should have", "there should be",
+            "you should add"
+        ],
+        SuggestFillers = ["a", "an", "the", "new"],
+        RoleWords = ["role"]
+    };
 
     /// <summary>
     ///     Every language the matcher listens for.
