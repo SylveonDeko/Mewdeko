@@ -1,5 +1,6 @@
 using System.Text.Json;
 using LinqToDB.Async;
+using Mewdeko.Modules.UserProfile.Common;
 using Mewdeko.Modules.Xp.Services;
 
 namespace Mewdeko.Modules.Utility.Services;
@@ -27,16 +28,21 @@ public class UserInfoToolService : INService
     }
 
     /// <summary>
-    ///     Gets comprehensive user information for the specified user in a guild
+    ///     Gets what one member may learn about a member of a guild. Members get everything about themselves. About
+    ///     someone else they get the public basics, and nothing that person has made private or opted out of.
     /// </summary>
     /// <param name="guildId">Guild ID</param>
     /// <param name="userId">User ID</param>
+    /// <param name="askerId">The member who is asking</param>
     /// <returns>JSON string containing user information</returns>
-    public async Task<string> GetUserInfoAsync(ulong guildId, ulong userId)
+    public async Task<string> GetUserInfoAsync(ulong guildId, ulong userId, ulong askerId)
     {
         try
         {
             await using var db = await dbFactory.CreateConnectionAsync();
+            var self = userId == askerId;
+            var discordUser = await db.DiscordUsers.FirstOrDefaultAsync(x => x.UserId == userId);
+            var showStats = self || discordUser is not { StatsOptOut: true };
 
             // Get guild and user objects
             var guild = client.GetGuild(guildId);
@@ -72,33 +78,33 @@ public class UserInfoToolService : INService
                 };
             }
 
-            // XP Information
-            try
+            if (showStats)
             {
-                var xpStats = await xpService.GetUserXpStatsAsync(guildId, userId);
-                var rank = await xpService.GetUserRankAsync(guildId, userId);
-
-                userInfo["xp"] = new
+                try
                 {
-                    total_xp = xpStats.TotalXp,
-                    level = xpStats.Level,
-                    rank,
-                    xp_for_next_level = xpStats.RequiredXp,
-                    xp_progress = xpStats.LevelXp,
-                    bonus_xp = xpStats.BonusXp
-                };
-            }
-            catch
-            {
-                userInfo["xp"] = new
+                    var xpStats = await xpService.GetUserXpStatsAsync(guildId, userId);
+                    var rank = await xpService.GetUserRankAsync(guildId, userId);
+
+                    userInfo["xp"] = new
+                    {
+                        total_xp = xpStats.TotalXp,
+                        level = xpStats.Level,
+                        rank,
+                        xp_for_next_level = xpStats.RequiredXp,
+                        xp_progress = xpStats.LevelXp,
+                        bonus_xp = xpStats.BonusXp
+                    };
+                }
+                catch
                 {
-                    error = "No XP data found"
-                };
+                    userInfo["xp"] = new
+                    {
+                        error = "No XP data found"
+                    };
+                }
             }
 
-            // Profile Information
-            var discordUser = await db.DiscordUsers.FirstOrDefaultAsync(x => x.UserId == userId);
-            if (discordUser != null)
+            if (discordUser != null && self)
             {
                 userInfo["profile"] = new
                 {
@@ -107,13 +113,23 @@ public class UserInfoToolService : INService
                     birthday = discordUser.Birthday?.ToString("yyyy-MM-dd"),
                     timezone = discordUser.BirthdayTimezone,
                     zodiac_sign = discordUser.ZodiacSign,
-                    switch_friend_code = discordUser.SwitchFriendCode,
-                    profile_privacy = discordUser.ProfilePrivacy,
-                    stats_opt_out = discordUser.StatsOptOut
+                    switch_friend_code = discordUser.SwitchFriendCode
+                };
+            }
+            else if (discordUser is { ProfilePrivacy: (int)ProfilePrivacyEnum.Public })
+            {
+                userInfo["profile"] = new
+                {
+                    bio = discordUser.Bio, pronouns = discordUser.Pronouns
                 };
             }
 
-            // Currency Information
+            if (!self)
+                return JsonSerializer.Serialize(userInfo, new JsonSerializerOptions
+                {
+                    WriteIndented = true
+                });
+
             var balance =
                 await db.GuildUserBalances.FirstOrDefaultAsync(x => x.GuildId == guildId && x.UserId == userId);
             if (balance != null)
@@ -124,7 +140,6 @@ public class UserInfoToolService : INService
                 };
             }
 
-            // Moderation Information (warnings, etc.)
             var warnings = await db.Warnings.Where(x => x.GuildId == guildId && x.UserId == userId).ToListAsync();
             var activeWarnings = warnings.Where(w => !w.Forgiven).ToList();
 
@@ -134,13 +149,10 @@ public class UserInfoToolService : INService
                 active_warnings = activeWarnings.Count,
                 recent_warnings = activeWarnings.Take(5).Select(w => new
                 {
-                    reason = w.Reason,
-                    date = w.DateAdded?.ToString("yyyy-MM-dd HH:mm:ss UTC"),
-                    moderator_id = w.Moderator
+                    reason = w.Reason, date = w.DateAdded?.ToString("yyyy-MM-dd HH:mm:ss UTC")
                 }).ToArray()
             };
 
-            // Activity Information
             var guildXp = await db.GuildUserXps.FirstOrDefaultAsync(x => x.GuildId == guildId && x.UserId == userId);
             if (guildXp != null)
             {
@@ -170,8 +182,9 @@ public class UserInfoToolService : INService
     /// </summary>
     /// <param name="guildId">Guild ID</param>
     /// <param name="userQuery">Username, display name, or user mention</param>
+    /// <param name="askerId">The member who is asking</param>
     /// <returns>JSON string containing user search results</returns>
-    public async Task<string> FindUserAsync(ulong guildId, string userQuery)
+    public async Task<string> FindUserAsync(ulong guildId, string userQuery, ulong askerId)
     {
         try
         {
@@ -188,7 +201,7 @@ public class UserInfoToolService : INService
             // Try to parse as user ID first
             if (ulong.TryParse(cleanQuery, out var userId))
             {
-                return await GetUserInfoAsync(guildId, userId);
+                return await GetUserInfoAsync(guildId, userId, askerId);
             }
 
             // Search by username/display name
@@ -206,7 +219,7 @@ public class UserInfoToolService : INService
                 });
 
             if (users.Count == 1)
-                return await GetUserInfoAsync(guildId, users[0].Id);
+                return await GetUserInfoAsync(guildId, users[0].Id, askerId);
 
             // Multiple matches - return list
             var matches = users.Select(u => new

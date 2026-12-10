@@ -2879,4 +2879,9 @@ public class MewdekoDb : DataConnection
     ///     Gets the role request keywords table.
     /// </summary>
     public ITable<RoleRequestKeyword> RoleRequestKeywords => this.GetTable<RoleRequestKeyword>();
+
+    /// <summary>
+    ///     Gets the table of members who opted out of AI lookups.
+    /// </summary>
+    public ITable<AiOptOut> AiOptOuts => this.GetTable<AiOptOut>();
 }

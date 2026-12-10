@@ -443,7 +443,7 @@ public class RoleRequestService : INService
         if (roles.Count == 0 || !CanReply(channel, member, config))
             return null;
 
-        var picked = await assistant.PickAsync(guild.Id, roles, content);
+        var picked = await assistant.PickAsync(guild.Id, roles, content, member.Id);
         var offerable = picked.Where(id => guild.GetRole(id) is not null).ToList();
         return offerable.Count == 0
             ? null

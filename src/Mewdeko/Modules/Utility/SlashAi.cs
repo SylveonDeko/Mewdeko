@@ -13,7 +13,7 @@ public partial class SlashUtility
     ///     Commands for configuring and managing AI functionality.
     /// </summary>
     [Group("ai", "Configure and manage AI settings")]
-    public class AiSlashCommands : MewdekoSlashSubmodule<AiService>
+    public class AiSlashCommands(AiPrivacyService privacy) : MewdekoSlashSubmodule<AiService>
     {
         /// <summary>
         ///     Handles the button interaction for setting an AI API key, displaying a modal for secure input.
@@ -283,6 +283,111 @@ public partial class SlashUtility
         {
             await Service.SetCustomEmbed(ctx.Guild.Id, modal.EmbedTemplate);
             await ConfirmAsync(Strings.AiCustomEmbedSet(ctx.Guild.Id));
+        }
+
+        /// <summary>
+        ///     Shows a member what the AI assistant does with their data, with buttons to opt out of lookups and to
+        ///     clear their conversation.
+        /// </summary>
+        /// <returns>A task representing the asynchronous operation.</returns>
+        [SlashCommand("privacy", "See what the AI assistant does with your data and opt out")]
+        [RequireContext(ContextType.Guild)]
+        public async Task AiPrivacy()
+        {
+            var (embed, components) = await PrivacyPanel();
+            await RespondAsync(embed: embed, components: components, ephemeral: true);
+        }
+
+        /// <summary>
+        ///     Handles the opt out and opt in buttons on the privacy panel.
+        /// </summary>
+        /// <param name="choice">"out" to opt out of lookups, "in" to opt back in.</param>
+        /// <returns>A task representing the asynchronous operation.</returns>
+        [ComponentInteraction("aiprivacy.opt.*", true)]
+        [RequireContext(ContextType.Guild)]
+        public async Task AiPrivacyOpt(string choice)
+        {
+            var optOut = choice == "out";
+            await privacy.SetOptOutAsync(ctx.User.Id, optOut);
+
+            var (embed, components) = await PrivacyPanel();
+            await ((SocketMessageComponent)ctx.Interaction).UpdateAsync(x =>
+            {
+                x.Embed = embed;
+                x.Components = components;
+            });
+            await FollowupAsync(
+                optOut ? Strings.AiPrivacyOptedOut(ctx.Guild.Id) : Strings.AiPrivacyOptedIn(ctx.Guild.Id),
+                ephemeral: true);
+        }
+
+        /// <summary>
+        ///     Handles the button that clears the pressing member's own AI conversation.
+        /// </summary>
+        /// <returns>A task representing the asynchronous operation.</returns>
+        [ComponentInteraction("aiprivacy.clear", true)]
+        [RequireContext(ContextType.Guild)]
+        public async Task AiPrivacyClear()
+        {
+            await Service.ClearConversation(ctx.Guild.Id, ctx.User.Id);
+            await RespondAsync(Strings.AiConversationDeleted(ctx.Guild.Id), ephemeral: true);
+        }
+
+        private async Task<(Discord.Embed Embed, MessageComponent Components)> PrivacyPanel()
+        {
+            var config = await Service.GetOrCreateConfig(ctx.Guild.Id);
+            var optedOut = await privacy.IsOptedOutAsync(ctx.User.Id);
+
+            var lines = new List<string>
+            {
+                Strings.AiPrivacyChat(ctx.Guild.Id), Strings.AiPrivacyLookups(ctx.Guild.Id)
+            };
+            if (config.TranscriptChannelId != 0)
+                lines.Add(Strings.AiPrivacyStaff(ctx.Guild.Id));
+            lines.Add(Format.Bold(optedOut
+                ? Strings.AiPrivacyStatusOut(ctx.Guild.Id)
+                : Strings.AiPrivacyStatusIn(ctx.Guild.Id)));
+
+            var embed = new EmbedBuilder()
+                .WithOkColor(ctx.Guild.Id)
+                .WithTitle(Strings.AiPrivacyTitle(ctx.Guild.Id))
+                .WithDescription(string.Join("\n\n", lines))
+                .Build();
+
+            var components = new ComponentBuilder()
+                .WithButton(
+                    optedOut ? Strings.AiPrivacyOptIn(ctx.Guild.Id) : Strings.AiPrivacyOptOut(ctx.Guild.Id),
+                    optedOut ? "aiprivacy.opt.in" : "aiprivacy.opt.out",
+                    optedOut ? ButtonStyle.Secondary : ButtonStyle.Danger)
+                .WithButton(Strings.AiPrivacyClear(ctx.Guild.Id), "aiprivacy.clear", ButtonStyle.Secondary)
+                .Build();
+
+            return (embed, components);
+        }
+
+        /// <summary>
+        ///     Clears a member's AI conversation, or every conversation in the server.
+        /// </summary>
+        /// <param name="user">The member whose conversation is cleared. Leave empty to clear everyone's.</param>
+        /// <returns>A task representing the asynchronous operation.</returns>
+        [SlashCommand("clear", "Clear a member's AI conversation, or everyone's")]
+        [RequireContext(ContextType.Guild)]
+        [SlashUserPerm(GuildPermission.ManageMessages)]
+        public async Task AiClear(
+            [Summary("user", "The member to clear. Leave empty to clear everyone's")]
+            IUser? user = null)
+        {
+            if (user is null)
+            {
+                var cleared = await Service.ClearAllConversations(ctx.Guild.Id);
+                await ConfirmAsync(Strings.AiConversationsClearedAll(ctx.Guild.Id, cleared));
+                return;
+            }
+
+            if (await Service.ClearConversation(ctx.Guild.Id, user.Id))
+                await ConfirmAsync(Strings.AiConversationClearedFor(ctx.Guild.Id, user.Mention));
+            else
+                await ErrorAsync(Strings.AiConversationNoneFor(ctx.Guild.Id, user.Mention));
         }
 
         /// <summary>

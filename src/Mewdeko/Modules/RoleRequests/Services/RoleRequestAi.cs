@@ -18,16 +18,20 @@ public class RoleRequestAi : INService
     private readonly AiService ai;
     private readonly ClaudeClient claude;
     private readonly ILogger<RoleRequestAi> logger;
+    private readonly AiPrivacyService privacy;
 
     /// <summary>
     ///     Initializes a new instance of the <see cref="RoleRequestAi" /> class.
     /// </summary>
     /// <param name="ai">The AI chat service, which holds each server's key and model.</param>
+    /// <param name="privacy">Each member's choice about AI lookups.</param>
     /// <param name="httpClientFactory">The HTTP client factory.</param>
     /// <param name="logger">The logger instance.</param>
-    public RoleRequestAi(AiService ai, IHttpClientFactory httpClientFactory, ILogger<RoleRequestAi> logger)
+    public RoleRequestAi(AiService ai, AiPrivacyService privacy, IHttpClientFactory httpClientFactory,
+        ILogger<RoleRequestAi> logger)
     {
         this.ai = ai;
+        this.privacy = privacy;
         this.logger = logger;
         claude = new ClaudeClient(httpClientFactory);
     }
@@ -50,11 +54,15 @@ public class RoleRequestAi : INService
     /// <param name="guildId">The guild ID.</param>
     /// <param name="roles">The roles members can give themselves.</param>
     /// <param name="message">The member's message.</param>
-    /// <returns>The roles picked, or none when the assistant is not set up, fails or finds nothing.</returns>
+    /// <param name="authorId">The member who wrote the message.</param>
+    /// <returns>
+    ///     The roles picked, or none when the assistant is not set up, fails, finds nothing or the member opted out
+    ///     of AI lookups.
+    /// </returns>
     public async Task<IReadOnlyList<ulong>> PickAsync(ulong guildId, IReadOnlyList<RoleRequestAiRole> roles,
-        string message)
+        string message, ulong authorId)
     {
-        if (roles.Count == 0)
+        if (roles.Count == 0 || await privacy.IsOptedOutAsync(authorId))
             return [];
 
         var config = await ai.GetOrCreateConfig(guildId);

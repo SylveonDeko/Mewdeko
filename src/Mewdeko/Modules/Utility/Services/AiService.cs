@@ -167,6 +167,7 @@ public class AiService : INService
 
         DiscordWebhookClient? webhook = null;
         ulong? webhookMessageId = null;
+        IUserMessage? processing = null;
         if (!string.IsNullOrEmpty(config.WebhookUrl))
         {
             webhook = new DiscordWebhookClient(config.WebhookUrl);
@@ -180,12 +181,13 @@ public class AiService : INService
         }
         else
         {
-            await msg.Channel.SendConfirmAsync(strings.AiProcessingRequest(guildChannel.GuildId, msg.Author.Mention));
+            processing = await msg.Channel.SendConfirmAsync(
+                strings.AiProcessingRequest(guildChannel.GuildId, msg.Author.Mention));
         }
 
         try
         {
-            await StreamResponse(config, webhookMessageId, msg, webhook);
+            await StreamResponse(config, webhookMessageId, msg, webhook, processing);
             await UpdateConfig(config);
             collector.Feature("ai_chat", guildChannel.GuildId);
         }
@@ -208,6 +210,17 @@ public class AiService : INService
                     };
                 });
             }
+            else if (processing != null)
+            {
+                await processing.ModifyAsync(x =>
+                {
+                    x.Content = null;
+                    x.Embed = new EmbedBuilder()
+                        .WithErrorColor()
+                        .WithDescription(strings.AiErrorOccurred(guildChannel.GuildId, ex.Message))
+                        .Build();
+                });
+            }
             else
             {
                 await msg.Channel.SendErrorAsync(strings.AiErrorOccurred(guildChannel.GuildId, ex.Message), botConfig);
@@ -224,38 +237,67 @@ public class AiService : INService
     /// </summary>
     /// <param name="guildId">The Discord guild identifier</param>
     /// <param name="userId">The Discord user identifier</param>
-    /// <returns>A task representing the asynchronous operation</returns>
-    private async Task ClearConversation(ulong guildId, ulong userId)
+    /// <returns>Whether the member had a conversation to clear</returns>
+    public async Task<bool> ClearConversation(ulong guildId, ulong userId)
     {
         await using var db = await dbFactory.CreateConnectionAsync();
-        var conversation = await db.AiConversations
-            .LoadWithAsTable(x => x.AiMessages)
-            .FirstOrDefaultAsync(x => x.GuildId == guildId && x.UserId == userId);
+        var ids = await db.AiConversations
+            .Where(x => x.GuildId == guildId && x.UserId == userId)
+            .Select(x => x.Id)
+            .ToListAsync();
 
-        if (conversation != null)
+        return await DeleteConversations(ids) > 0;
+    }
+
+    /// <summary>
+    ///     Clears every member's AI conversation in a guild
+    /// </summary>
+    /// <param name="guildId">The Discord guild identifier</param>
+    /// <returns>How many conversations were cleared</returns>
+    public async Task<int> ClearAllConversations(ulong guildId)
+    {
+        await using var db = await dbFactory.CreateConnectionAsync();
+        var ids = await db.AiConversations
+            .Where(x => x.GuildId == guildId)
+            .Select(x => x.Id)
+            .ToListAsync();
+
+        return await DeleteConversations(ids);
+    }
+
+    private async Task<int> DeleteConversations(List<int> ids)
+    {
+        if (ids.Count == 0)
+            return 0;
+
+        try
         {
-            try
-            {
-                // Delete all messages for this conversation
-                await db.AiMessages
-                    .Where(x => x.ConversationId == conversation.Id)
-                    .DeleteAsync();
-
-                // Delete the conversation itself
-                await db.AiConversations
-                    .Where(x => x.Id == conversation.Id)
-                    .DeleteAsync();
-            }
-            catch (Exception e)
-            {
-                logger.LogError(e, "There was an issue deleting the conversation");
-            }
+            await using var db = await dbFactory.CreateConnectionAsync();
+            await db.AiMessages.Where(x => ids.Contains(x.ConversationId)).DeleteAsync();
+            return await db.AiConversations.Where(x => ids.Contains(x.Id)).DeleteAsync();
+        }
+        catch (Exception e)
+        {
+            logger.LogError(e, "There was an issue deleting AI conversations");
+            return 0;
         }
     }
 
 
+    private string ResponseFooter(GuildAiConfig config, string username, int tokens)
+    {
+        var parts = new List<string>
+        {
+            strings.AiResponseFooter(config.GuildId, username, tokens)
+        };
+        if (config.TranscriptChannelId != 0)
+            parts.Add(strings.AiFooterStaffCopy(config.GuildId));
+        parts.Add(strings.AiFooterPrivacy(config.GuildId));
+        return string.Join(" | ", parts);
+    }
+
     private async Task StreamResponse(GuildAiConfig config, ulong? webhookMessageId, SocketMessage userMsg,
-        DiscordWebhookClient? webhook)
+        DiscordWebhookClient? webhook, IUserMessage? processing)
     {
         await using var db = await dbFactory.CreateConnectionAsync();
         var conversation = await db.AiConversations
@@ -277,7 +319,7 @@ public class AiService : INService
         {
             conversation = new AiConversation
             {
-                GuildId = config.GuildId, UserId = userMsg.Author.Id, AiMessages = []
+                GuildId = config.GuildId, UserId = userMsg.Author.Id, AiMessages = [], DateAdded = DateTime.UtcNow
             };
             convId = await db.InsertWithInt32IdentityAsync(conversation);
             conversation.Id = convId;
@@ -289,7 +331,7 @@ public class AiService : INService
 
         var userMessage = new AiMessage
         {
-            ConversationId = convId, Role = "user", Content = userMsg.Content
+            ConversationId = convId, Role = "user", Content = userMsg.Content, DateAdded = DateTime.UtcNow
         };
         userMessage.Id = await db.InsertWithInt32IdentityAsync(userMessage);
 
@@ -317,7 +359,7 @@ public class AiService : INService
         var requestTimer = Stopwatch.StartNew();
 
         // Store response message for regular (non-webhook) updates
-        IUserMessage? regularMessage = null;
+        IUserMessage? regularMessage = processing;
 
         // Create a replacer that will substitute %airesponse% with the current builder content
         replacer = new ReplacementBuilder()
@@ -366,7 +408,7 @@ public class AiService : INService
         var answer = responseBuilder.ToString();
         await db.InsertAsync(new AiMessage
         {
-            ConversationId = convId, Role = "assistant", Content = answer
+            ConversationId = convId, Role = "assistant", Content = answer, DateAdded = DateTime.UtcNow
         });
         config.TokensUsed += tokenCount;
         await db.UpdateAsync(config);
@@ -583,7 +625,7 @@ public class AiService : INService
                             var builder = embed.ToEmbedBuilder();
                             if (builder.Footer is null || isFinalUpdate)
                             {
-                                builder.WithFooter(strings.AiResponseFooter(config.GuildId, userMsg.Author.Username,
+                                builder.WithFooter(ResponseFooter(config, userMsg.Author.Username,
                                     tokenCount));
                             }
 
@@ -602,7 +644,7 @@ public class AiService : INService
                         var embed = new EmbedBuilder()
                             .WithOkColor()
                             .WithDescription(processedContent)
-                            .WithFooter(strings.AiResponseFooter(config.GuildId, userMsg.Author.Username, tokenCount))
+                            .WithFooter(ResponseFooter(config, userMsg.Author.Username, tokenCount))
                             .Build();
 
                         await webhook.ModifyMessageAsync(webhookMessageId.Value, x =>
@@ -630,7 +672,7 @@ public class AiService : INService
                                 var builder = embed.ToEmbedBuilder();
                                 if (builder.Footer is null || isFinalUpdate)
                                 {
-                                    builder.WithFooter(strings.AiResponseFooter(config.GuildId, userMsg.Author.Username,
+                                    builder.WithFooter(ResponseFooter(config, userMsg.Author.Username,
                                         tokenCount));
                                 }
 
@@ -660,7 +702,7 @@ public class AiService : INService
                                 var builder = embed.ToEmbedBuilder();
                                 if (builder.Footer is null || isFinalUpdate)
                                 {
-                                    builder.WithFooter(strings.AiResponseFooter(config.GuildId, userMsg.Author.Username,
+                                    builder.WithFooter(ResponseFooter(config, userMsg.Author.Username,
                                         tokenCount));
                                 }
 
@@ -680,7 +722,7 @@ public class AiService : INService
                             var embed = new EmbedBuilder()
                                 .WithOkColor()
                                 .WithDescription(processedContent)
-                                .WithFooter(strings.AiResponseFooter(config.GuildId, userMsg.Author.Username,
+                                .WithFooter(ResponseFooter(config, userMsg.Author.Username,
                                     tokenCount))
                                 .Build();
 
@@ -791,7 +833,7 @@ public class AiService : INService
                             .WithTitle($"Response (Part {i + 1}/{chunks.Count})")
                             .WithDescription(chunks[i])
                             .WithFooter(i == chunks.Count - 1
-                                ? strings.AiResponseFooter(config.GuildId, userMsg.Author.Username, tokenCount)
+                                ? ResponseFooter(config, userMsg.Author.Username, tokenCount)
                                 : null)
                             .Build();
 
@@ -850,7 +892,7 @@ public class AiService : INService
                     // Add footer to last part only
                     if (i == chunks.Count - 1 || isFinalUpdate)
                     {
-                        embedBuilder.WithFooter(strings.AiResponseFooter(config.GuildId, userMsg.Author.Username,
+                        embedBuilder.WithFooter(ResponseFooter(config, userMsg.Author.Username,
                             tokenCount));
                     }
 

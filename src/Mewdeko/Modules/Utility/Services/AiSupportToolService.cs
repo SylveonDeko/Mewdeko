@@ -111,7 +111,7 @@ public partial class AiSupportToolService : INService
             return tools;
 
         tools.Add(Tool(UserInfo,
-            "Gets details about one member of this Discord server, including XP, profile, warnings and activity.",
+            "Gets details about one member of this Discord server. For the member who is asking it returns their XP, profile, balance, warnings and activity. For anyone else it returns only what is public: names, roles, join date, level and a public bio.",
             "user_query", "A user ID, username, display name or mention."));
         tools.Add(Tool(SearchMembers,
             "Finds members of this Discord server whose username or nickname starts with the given text.",
@@ -144,7 +144,7 @@ public partial class AiSupportToolService : INService
             return call.Name switch
             {
                 UserInfo => new AiToolResult(await services.GetRequiredService<UserInfoToolService>()
-                    .FindUserAsync(asker.Guild.Id, Argument(call, "user_query"))),
+                    .FindUserAsync(asker.Guild.Id, Argument(call, "user_query"), asker.Id)),
                 SearchMembers => await SearchMembersAsync(Argument(call, "query"), asker.Guild),
                 SearchMessages => await SearchMessagesAsync(Argument(call, "query"), config, asker),
                 ReadPage => await ReadPageAsync(Argument(call, "url"), config),
@@ -349,7 +349,7 @@ public partial class AiSupportToolService : INService
         }), JsonOptions));
     }
 
-    private static async Task<AiToolResult> SearchMessagesAsync(string query, GuildAiConfig config,
+    private async Task<AiToolResult> SearchMessagesAsync(string query, GuildAiConfig config,
         SocketGuildUser asker)
     {
         var guild = asker.Guild;
@@ -378,9 +378,10 @@ public partial class AiSupportToolService : INService
                 true);
 
         var allowed = channelIds.ToHashSet();
+        var optedOut = await services.GetRequiredService<AiPrivacyService>().GetOptedOutAsync();
         var hits = found.Messages
             .Where(message => message.Channel != null && allowed.Contains(message.Channel.Id) &&
-                              !string.IsNullOrWhiteSpace(message.Content))
+                              !string.IsNullOrWhiteSpace(message.Content) && !optedOut.Contains(message.Author.Id))
             .Take(MaxMessageHits)
             .Select(message => new
             {
