@@ -255,6 +255,20 @@ public class AiSupportToolTests
         });
     }
 
+    [Test]
+    public void HtmlLinksBecomeDiscordLinks()
+    {
+        Assert.Multiple(() =>
+        {
+            Assert.That(AiSupportToolService.FixLinks("""See <a href="https://github.com/ggml-org/llama.cpp/">llama.cpp</a>."""),
+                Is.EqualTo("See [llama.cpp](https://github.com/ggml-org/llama.cpp/)."));
+            Assert.That(AiSupportToolService.FixLinks("""<a href="general">r0da asked in #general</a> about it"""),
+                Is.EqualTo("r0da asked in #general about it"));
+            Assert.That(AiSupportToolService.FixLinks("Already [fine](https://example.com)"),
+                Is.EqualTo("Already [fine](https://example.com)"));
+        });
+    }
+
     private static AiMessage Stored(int id, string role, string content = "text")
     {
         return new AiMessage

@@ -208,8 +208,26 @@ public partial class AiSupportToolService : INService
     public static string WithAsker(string? system, string username, ulong userId)
     {
         var asker =
-            $"The member asking is {username} (ID {userId}). Messages by {username} in search results are their own, so never point them to themselves.";
+            $"The member asking is {username} (ID {userId}). Messages by {username} in search results are their own, so never point them to themselves.\n\nYour reply is shown in Discord, which reads Markdown and not HTML. Write every link as [text](full address), using the exact link a search result or page gave you, and never write HTML tags.";
         return string.IsNullOrWhiteSpace(system) ? asker : $"{system}\n\n{asker}";
+    }
+
+    /// <summary>
+    ///     Turns any HTML links in a reply into Discord links, or into plain text when the target is not an address.
+    /// </summary>
+    /// <param name="text">The reply.</param>
+    /// <returns>The reply without HTML links.</returns>
+    public static string FixLinks(string text)
+    {
+        return HtmlLink().Replace(text, match =>
+        {
+            var target = match.Groups["href"].Value.Trim();
+            var label = match.Groups["label"].Value.Trim();
+            return target.StartsWith("http://", StringComparison.OrdinalIgnoreCase) ||
+                   target.StartsWith("https://", StringComparison.OrdinalIgnoreCase)
+                ? $"[{label}]({target})"
+                : label;
+        });
     }
 
     /// <summary>
@@ -569,4 +587,8 @@ public partial class AiSupportToolService : INService
 
     [GeneratedRegex(@"\s+")]
     private static partial Regex Whitespace();
+
+    [GeneratedRegex("""<a\s[^>]*href\s*=\s*["'](?<href>[^"']*)["'][^>]*>(?<label>.*?)</a>""",
+        RegexOptions.IgnoreCase | RegexOptions.Singleline)]
+    private static partial Regex HtmlLink();
 }

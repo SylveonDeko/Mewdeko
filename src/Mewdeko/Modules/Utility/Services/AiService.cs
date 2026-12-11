@@ -416,7 +416,8 @@ public class AiService : INService
         if (string.IsNullOrWhiteSpace(responseBuilder.ToString()))
             responseBuilder.Clear().Append(strings.AiNoAnswer(config.GuildId));
 
-        var answer = responseBuilder.ToString();
+        var answer = AiSupportToolService.FixLinks(responseBuilder.ToString());
+        responseBuilder.Clear().Append(answer);
         await db.InsertAsync(new AiMessage
         {
             ConversationId = convId, Role = "assistant", Content = answer, DateAdded = DateTime.UtcNow
