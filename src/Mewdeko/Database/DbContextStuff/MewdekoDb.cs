@@ -2884,4 +2884,9 @@ public class MewdekoDb : DataConnection
     ///     Gets the table of members who opted out of AI lookups.
     /// </summary>
     public ITable<AiOptOut> AiOptOuts => this.GetTable<AiOptOut>();
+
+    /// <summary>
+    ///     Gets the table of warnings the AI assistant gave members.
+    /// </summary>
+    public ITable<AiWarning> AiWarnings => this.GetTable<AiWarning>();
 }

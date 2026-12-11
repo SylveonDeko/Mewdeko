@@ -1,4 +1,6 @@
 using DataModel;
+using LinqToDB;
+using LinqToDB.Async;
 using Mewdeko.Modules.Permissions.Common;
 using Mewdeko.Modules.Permissions.Services;
 using Mewdeko.Services.Strings;
@@ -20,8 +22,14 @@ public class AiBlockService : INService
     /// </summary>
     public const string LiftButtonPrefix = "aiblock.lift.";
 
+    /// <summary>
+    ///     How long a warning counts.
+    /// </summary>
+    public static readonly TimeSpan WarningLifetime = TimeSpan.FromDays(7);
+
     private const int MaxReasonLength = 1000;
 
+    private readonly IDataConnectionFactory dbFactory;
     private readonly ILogger<AiBlockService> logger;
     private readonly PermissionService permissions;
     private readonly GeneratedBotStrings strings;
@@ -29,14 +37,68 @@ public class AiBlockService : INService
     /// <summary>
     ///     Initializes a new instance of the <see cref="AiBlockService" /> class.
     /// </summary>
+    /// <param name="dbFactory">The database connection factory.</param>
     /// <param name="permissions">The permission service that stores the block rules.</param>
     /// <param name="strings">The localized strings service.</param>
     /// <param name="logger">The logger instance.</param>
-    public AiBlockService(PermissionService permissions, GeneratedBotStrings strings, ILogger<AiBlockService> logger)
+    public AiBlockService(IDataConnectionFactory dbFactory, PermissionService permissions,
+        GeneratedBotStrings strings, ILogger<AiBlockService> logger)
     {
+        this.dbFactory = dbFactory;
         this.permissions = permissions;
         this.strings = strings;
         this.logger = logger;
+    }
+
+    /// <summary>
+    ///     Records a warning the assistant gave a member.
+    /// </summary>
+    /// <param name="guildId">The server's ID.</param>
+    /// <param name="userId">The member's user ID.</param>
+    /// <param name="reason">The reason the assistant gave.</param>
+    /// <returns>A task that completes when the warning is saved.</returns>
+    public async Task WarnAsync(ulong guildId, ulong userId, string reason)
+    {
+        await using var db = await dbFactory.CreateConnectionAsync();
+        await db.InsertAsync(new AiWarning
+        {
+            GuildId = guildId,
+            UserId = userId,
+            Reason = reason.Length > MaxReasonLength ? reason[..MaxReasonLength] : reason,
+            DateAdded = DateTime.UtcNow
+        });
+    }
+
+    /// <summary>
+    ///     Gets the reasons for a member's warnings from the last seven days, oldest first, and removes older ones.
+    /// </summary>
+    /// <param name="guildId">The server's ID.</param>
+    /// <param name="userId">The member's user ID.</param>
+    /// <returns>The reasons.</returns>
+    public async Task<List<string>> GetWarningsAsync(ulong guildId, ulong userId)
+    {
+        var cutoff = DateTime.UtcNow - WarningLifetime;
+        await using var db = await dbFactory.CreateConnectionAsync();
+        await db.AiWarnings.Where(x => x.GuildId == guildId && x.UserId == userId && x.DateAdded < cutoff)
+            .DeleteAsync();
+        return await db.AiWarnings
+            .Where(x => x.GuildId == guildId && x.UserId == userId)
+            .OrderBy(x => x.DateAdded)
+            .Select(x => x.Reason)
+            .ToListAsync();
+    }
+
+    /// <summary>
+    ///     Builds the line that tells the model about the asking member's warnings.
+    /// </summary>
+    /// <param name="reasons">The reasons for the member's recorded warnings.</param>
+    /// <returns>The line added to the system prompt.</returns>
+    public static string DescribeWarnings(IReadOnlyList<string> reasons)
+    {
+        return reasons.Count == 0
+            ? "This member has no recorded warnings from you."
+            : $"This member has {reasons.Count} recorded warning(s) from you in the last seven days:\n" +
+              string.Join('\n', reasons.Select(reason => $"- {reason}"));
     }
 
     /// <summary>
@@ -147,13 +209,16 @@ public class AiBlockService : INService
     }
 
     /// <summary>
-    ///     Removes every rule that blocks a member from the AI chat.
+    ///     Removes every rule that blocks a member from the AI chat, along with their warnings.
     /// </summary>
     /// <param name="guildId">The server's ID.</param>
     /// <param name="userId">The member's user ID.</param>
     /// <returns>True when the member was blocked.</returns>
     public async Task<bool> UnblockAsync(ulong guildId, ulong userId)
     {
+        await using (var db = await dbFactory.CreateConnectionAsync())
+            await db.AiWarnings.Where(x => x.GuildId == guildId && x.UserId == userId).DeleteAsync();
+
         var cache = await permissions.GetCacheFor(guildId);
         if (cache == null)
             return false;

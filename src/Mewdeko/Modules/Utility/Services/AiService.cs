@@ -431,10 +431,13 @@ public class AiService : INService
         async Task RunClaudeTurns(ClaudeClient claude)
         {
             var asker = userMsg.Author as SocketGuildUser;
-            var tools = supportTools.BuildTools(config, asker != null,
-                asker != null && AiBlockService.CanBlock(config, asker));
+            var canBlock = asker != null && AiBlockService.CanBlock(config, asker);
+            var tools = supportTools.BuildTools(config, asker != null, canBlock);
             var system = AiSupportToolService.WithAsker(ClaudeClient.SystemPrompt(messagesToSend),
                 userMsg.Author.Username, userMsg.Author.Id);
+            if (canBlock)
+                system = $"{system}\n\n{AiBlockService.DescribeWarnings(
+                    await blocks.GetWarningsAsync(config.GuildId, userMsg.Author.Id))}";
             var turnMessages = ClaudeClient.ToRequestMessages(messagesToSend);
 
             for (var round = 0; round < MaxToolRounds; round++)

@@ -30,7 +30,7 @@
   "ai_privacy_chat": "What you send in the AI channel goes to the AI provider this server chose. Your last few messages are kept for up to an hour so the assistant can follow the conversation.",
   "ai_privacy_lookups": "The assistant can search past messages in channels this server picked. Opt out and your messages are left out, in every server.",
   "ai_privacy_staff": "Staff here receive a copy of each question and answer.",
-  "ai_privacy_block": "This server lets the assistant stop answering you if you keep abusing it. Staff get a log of it and can lift it.",
+  "ai_privacy_block": "This server lets the assistant stop answering you if you keep abusing it after a warning. Warnings are kept for seven days, even if you clear your conversation. Staff get a log of each block and can lift it.",
   "ai_privacy_blocked": "The assistant has stopped answering you in this server. Ask staff if you think that's a mistake.",
   "ai_block_title": "AI assistant blocked a member",
   "ai_block_description": "The assistant will no longer answer {0} ({1}) in this server.",

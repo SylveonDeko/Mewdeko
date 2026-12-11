@@ -245,8 +245,11 @@ public class AiSupportToolTests
 
         Assert.Multiple(() =>
         {
-            Assert.That(Names(allowed), Does.Contain("block_member"));
-            Assert.That(Names(notAllowed), Does.Not.Contain("block_member"));
+            Assert.That(Names(allowed), Does.Contain("block_member").And.Contain("warn_member"));
+            Assert.That(Names(notAllowed), Does.Not.Contain("block_member").And.Not.Contain("warn_member"));
+            Assert.That(AiBlockService.DescribeWarnings([]), Does.Contain("no recorded warnings"));
+            Assert.That(AiBlockService.DescribeWarnings(["asked for pi twice"]),
+                Does.Contain("1 recorded warning(s)").And.Contain("- asked for pi twice"));
             Assert.That(AiBlockService.IsAiRule(rule), Is.True);
             Assert.That(AiBlockService.IsAiRule(moduleRule), Is.False);
         });
