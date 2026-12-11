@@ -125,7 +125,7 @@ public class WelcomeCardService : INService
     {
         var row = await GetCardAsync(guildId, target, ownerId);
         if (!string.IsNullOrWhiteSpace(row.Template))
-            return WelcomeCardTemplates.Reword(WelcomeCardTemplates.Parse(row.Template), target);
+            return StoredDesign(row, target);
         if (row.Id == 0)
             return WelcomeCardTemplates.Classic(target);
 
@@ -134,7 +134,7 @@ public class WelcomeCardService : INService
         {
             row = await GetCardAsync(guildId, target, ownerId);
             if (!string.IsNullOrWhiteSpace(row.Template))
-                return WelcomeCardTemplates.Reword(WelcomeCardTemplates.Parse(row.Template), target);
+                return StoredDesign(row, target);
 
             await using var db = await dbFactory.CreateConnectionAsync();
             var legacy = await db.WelcomeCardSettings.FirstOrDefaultAsync(x =>
@@ -154,6 +154,7 @@ public class WelcomeCardService : INService
             var template = WelcomeCardTemplates.Reword(WelcomeCardTemplates.FromLegacy(legacy, upload), target);
             var copy = Clone(row);
             copy.Template = template.Serialize();
+            copy.Worded = true;
             await db.UpdateAsync(copy);
             settings[(guildId, target, ownerId)] = copy;
             return template;
@@ -185,7 +186,11 @@ public class WelcomeCardService : INService
             var copy = Clone(await GetCardAsync(guildId, target, ownerId));
             if (placement is { } where)
                 copy.Placement = where;
-            copy.Template = (owned ?? current)?.Serialize() ?? copy.Template;
+            if ((owned ?? current) is { } design)
+            {
+                copy.Template = design.Serialize();
+                copy.Worded = true;
+            }
 
             await using var db = await dbFactory.CreateConnectionAsync();
             if (copy.Id == 0)
@@ -705,6 +710,19 @@ public class WelcomeCardService : INService
         return encoded.ToArray();
     }
 
+    /// <summary>
+    ///     A stored design, with text left at the greet wording swapped for its own kind of message when it was saved
+    ///     before designs kept their wording.
+    /// </summary>
+    /// <param name="row">The card row, which has a design.</param>
+    /// <param name="target">Which kind of message the card is for.</param>
+    /// <returns>The design.</returns>
+    public static CardTemplate StoredDesign(MessageCard row, WelcomeCardTarget target)
+    {
+        var template = WelcomeCardTemplates.Parse(row.Template);
+        return row.Worded ? template : WelcomeCardTemplates.Reword(template, target);
+    }
+
     private static MessageCard Clone(MessageCard source) => new()
     {
         Id = source.Id,
@@ -713,6 +731,7 @@ public class WelcomeCardService : INService
         OwnerId = source.OwnerId,
         Placement = source.Placement,
         Template = source.Template,
+        Worded = source.Worded,
         DateAdded = source.DateAdded
     };
 }

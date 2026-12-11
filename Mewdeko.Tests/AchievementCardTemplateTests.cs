@@ -3,6 +3,7 @@ using Mewdeko.Common.Cards;
 using Mewdeko.Common.Palette;
 using Mewdeko.Modules.Achievements.Common;
 using Mewdeko.Modules.MultiGreets.Common;
+using Mewdeko.Modules.MultiGreets.Services;
 using NUnit.Framework;
 using SkiaSharp;
 
@@ -271,6 +272,26 @@ public class AchievementCardTemplateTests
             Assert.That(reworded.Elements.Single(e => e.Id == "title").Text, Is.EqualTo("Goodbye, %user.name%"));
             Assert.That(WelcomeCardTemplates.Classic().Elements.Single(e => e.Id == "title").Text,
                 Is.EqualTo("Welcome, %user.name%"));
+        });
+    }
+
+    /// <summary>
+    ///     A role greet card saved with the greet text keeps it, and one saved before cards kept their wording picks up
+    ///     the role greet text.
+    /// </summary>
+    [Test]
+    public void SavedCardsKeepTheTextTheyWereSavedWith()
+    {
+        var design = WelcomeCardTemplates.Classic().Serialize();
+        var saved = new MessageCard { Target = WelcomeCardTarget.RoleGreet, Template = design, Worded = true };
+        var older = new MessageCard { Target = WelcomeCardTarget.RoleGreet, Template = design };
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(WelcomeCardService.StoredDesign(saved, WelcomeCardTarget.RoleGreet)
+                .Elements.Single(e => e.Id == "title").Text, Is.EqualTo("Welcome, %user.name%"));
+            Assert.That(WelcomeCardService.StoredDesign(older, WelcomeCardTarget.RoleGreet)
+                .Elements.Single(e => e.Id == "title").Text, Is.EqualTo("Congrats, %user.name%"));
         });
     }
 }

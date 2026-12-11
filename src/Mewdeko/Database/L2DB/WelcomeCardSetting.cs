@@ -105,6 +105,13 @@ public class MessageCard
     public string? Template { get; set; }
 
     /// <summary>
+    ///     Gets or sets whether the design was saved with the wording of its own kind of message, so its text is kept
+    ///     as written.
+    /// </summary>
+    [Column("Worded")]
+    public bool Worded { get; set; }
+
+    /// <summary>
     ///     Gets or sets when the row was created.
     /// </summary>
     [Column("DateAdded")]
