@@ -525,6 +525,10 @@ public class UtilityController(
         if (!string.IsNullOrWhiteSpace(request.ApiKey)) config.ApiKey = request.ApiKey.Trim();
         if (request.ClearApiKey == true) config.ApiKey = null;
         if (request.TranscriptChannelId.HasValue) config.TranscriptChannelId = request.TranscriptChannelId.Value;
+        if (request.AbuseBlockEnabled == true && config.TranscriptChannelId == 0)
+            return BadRequest("Pick a staff copy channel before letting the assistant block members");
+        if (request.AbuseBlockEnabled.HasValue) config.AbuseBlockEnabled = request.AbuseBlockEnabled.Value;
+        if (config.TranscriptChannelId == 0) config.AbuseBlockEnabled = false;
         if (request.SearchChannelIds != null)
         {
             if (request.SearchChannelIds.Length > AiSupportToolService.MaxSearchChannels)
@@ -606,6 +610,7 @@ public class UtilityController(
             SearchChannelIds = AiSupportToolService.ParseChannelIds(config.SearchChannelIds),
             KnowledgeSites = AiSupportToolService.ParseSites(config.KnowledgeSites),
             config.TranscriptChannelId,
+            config.AbuseBlockEnabled,
             HasApiKey = !string.IsNullOrWhiteSpace(config.ApiKey),
             ApiKeyHint = string.IsNullOrWhiteSpace(config.ApiKey) || config.ApiKey.Length < 8
                 ? null
@@ -896,6 +901,9 @@ public class AiConfigRequest
 
     /// <summary>Channel that receives a copy of each question and answer, 0 turns it off</summary>
     public ulong? TranscriptChannelId { get; set; }
+
+    /// <summary>Whether the assistant may stop answering members who keep abusing it</summary>
+    public bool? AbuseBlockEnabled { get; set; }
 }
 
 /// <summary>

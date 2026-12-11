@@ -1,5 +1,6 @@
 using System.Text.Json.Nodes;
 using DataModel;
+using Mewdeko.Modules.Permissions.Common;
 using Mewdeko.Modules.Utility.Services;
 using Mewdeko.Modules.Utility.Services.Impl;
 using NUnit.Framework;
@@ -222,6 +223,32 @@ public class AiSupportToolTests
             }));
             Assert.That(Names(stranger), Is.EqualTo(new[] { "web_search" }));
             Assert.That((string?)full[4]!["description"], Does.Contain("https://docs.example.com/"));
+        });
+    }
+
+    [Test]
+    public void BlockToolIsOfferedOnlyWhenAllowed()
+    {
+        var service = new AiSupportToolService(null!, null!);
+        var allowed = service.BuildTools(new GuildAiConfig(), true, true);
+        var notAllowed = service.BuildTools(new GuildAiConfig(), true);
+        var rule = new Permission1
+        {
+            PrimaryTarget = (int)PrimaryPermissionType.User,
+            SecondaryTarget = (int)SecondaryPermissionType.Command,
+            SecondaryTargetName = "AIChat"
+        };
+        var moduleRule = new Permission1
+        {
+            SecondaryTarget = (int)SecondaryPermissionType.Module, SecondaryTargetName = "aichat"
+        };
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(Names(allowed), Does.Contain("block_member"));
+            Assert.That(Names(notAllowed), Does.Not.Contain("block_member"));
+            Assert.That(AiBlockService.IsAiRule(rule), Is.True);
+            Assert.That(AiBlockService.IsAiRule(moduleRule), Is.False);
         });
     }
 

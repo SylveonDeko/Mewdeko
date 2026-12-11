@@ -48,6 +48,7 @@ public class AiService : INService
     private const int MaxHistorySize = 5;
 
     private readonly AiClientFactory aiClientFactory;
+    private readonly AiBlockService blocks;
     private readonly BotConfig botConfig;
     private readonly DiscordShardedClient client;
     private readonly IAnalyticsCollector collector;
@@ -72,11 +73,14 @@ public class AiService : INService
     /// <param name="logger">The logger instance for structured logging.</param>
     /// <param name="collector">The analytics collector.</param>
     /// <param name="supportTools">The lookups Claude can make while answering.</param>
+    /// <param name="blocks">The members the assistant stopped answering.</param>
     public AiService(IDataConnectionFactory dbFactory, IHttpClientFactory httpFactory,
         GeneratedBotStrings strings, BotConfig config, EventHandler handler, DiscordShardedClient client,
-        ILogger<AiService> logger, IAnalyticsCollector collector, AiSupportToolService supportTools)
+        ILogger<AiService> logger, IAnalyticsCollector collector, AiSupportToolService supportTools,
+        AiBlockService blocks)
     {
         this.supportTools = supportTools;
+        this.blocks = blocks;
         this.dbFactory = dbFactory;
         this.httpFactory = httpFactory;
         this.strings = strings;
@@ -156,6 +160,13 @@ public class AiService : INService
         {
             await ClearConversation(guildChannel.GuildId, msg.Author.Id);
             await msg.Channel.SendConfirmAsync(strings.AiConversationDeleted(guildChannel.GuildId));
+            return;
+        }
+
+        if (await blocks.IsBlockedAsync((IUserMessage)msg, guildChannel.GuildId))
+        {
+            await msg.Channel.SendErrorAsync(strings.AiBlockedReply(guildChannel.GuildId, msg.Author.Mention),
+                botConfig);
             return;
         }
 
@@ -420,7 +431,8 @@ public class AiService : INService
         async Task RunClaudeTurns(ClaudeClient claude)
         {
             var asker = userMsg.Author as SocketGuildUser;
-            var tools = supportTools.BuildTools(config, asker != null);
+            var tools = supportTools.BuildTools(config, asker != null,
+                asker != null && AiBlockService.CanBlock(config, asker));
             var system = AiSupportToolService.WithAsker(ClaudeClient.SystemPrompt(messagesToSend),
                 userMsg.Author.Username, userMsg.Author.Id);
             var turnMessages = ClaudeClient.ToRequestMessages(messagesToSend);

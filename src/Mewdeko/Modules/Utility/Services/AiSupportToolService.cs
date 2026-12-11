@@ -43,6 +43,7 @@ public partial class AiSupportToolService : INService
     private const string SearchMembers = "search_members";
     private const string SearchMessages = "search_messages";
     private const string ReadPage = "read_page";
+    private const string BlockMember = "block_member";
 
     private const int MaxMessageHits = 10;
     private const int MaxMessageLength = 600;
@@ -97,7 +98,8 @@ public partial class AiSupportToolService : INService
     /// </summary>
     /// <param name="config">The server's AI settings.</param>
     /// <param name="hasMember">Whether the person asking is a known member, which the server lookups need.</param>
-    public JsonArray BuildTools(GuildAiConfig config, bool hasMember)
+    /// <param name="canBlock">Whether the assistant may block the member who is asking.</param>
+    public JsonArray BuildTools(GuildAiConfig config, bool hasMember, bool canBlock = false)
     {
         var tools = new JsonArray();
 
@@ -128,6 +130,11 @@ public partial class AiSupportToolService : INService
                 $"Reads a page on one of this server's own sites: {string.Join(", ", sites.Select(s => $"https://{s}/"))}. Start at a home page when you do not know the address, then follow the links the result lists.",
                 "url", "The full address of the page."));
 
+        if (canBlock)
+            tools.Add(Tool(BlockMember,
+                "Stops you answering the member who is asking, in this server, until staff lift it. Staff get a log with the reason. Use it only when the member keeps abusing you after you have warned them once in this conversation that you will stop answering: harassment or slurs, spamming you, deliberate trolling with nonsense questions to waste your time, or repeated attempts to trick or pressure you into breaking your rules. Never use it because someone is frustrated, rude once, asks one off topic question, or asks for something you can't do. After using it, tell them in one or two sentences that you won't answer them anymore and that staff can lift it.",
+                "reason", "A short, factual reason that staff will read."));
+
         return tools;
     }
 
@@ -148,6 +155,7 @@ public partial class AiSupportToolService : INService
                 SearchMembers => await SearchMembersAsync(Argument(call, "query"), asker.Guild),
                 SearchMessages => await SearchMessagesAsync(Argument(call, "query"), config, asker),
                 ReadPage => await ReadPageAsync(Argument(call, "url"), config),
+                BlockMember => await BlockAsync(Argument(call, "reason"), config, asker),
                 _ => new AiToolResult($"There is no tool named {call.Name}.", true)
             };
         }
@@ -165,7 +173,8 @@ public partial class AiSupportToolService : INService
     /// <param name="call">The call Claude made.</param>
     public static string Describe(ClaudeToolCall call)
     {
-        return (string?)call.Input["query"] ?? (string?)call.Input["url"] ?? (string?)call.Input["user_query"] ?? "";
+        return (string?)call.Input["query"] ?? (string?)call.Input["url"] ?? (string?)call.Input["user_query"] ??
+            (string?)call.Input["reason"] ?? "";
     }
 
     /// <summary>
@@ -397,6 +406,15 @@ public partial class AiSupportToolService : INService
         {
             found.TotalResults, Messages = hits
         }, JsonOptions));
+    }
+
+    private async Task<AiToolResult> BlockAsync(string reason, GuildAiConfig config, SocketGuildUser asker)
+    {
+        if (!AiBlockService.CanBlock(config, asker))
+            return new AiToolResult("Blocking is not available for this member.", true);
+
+        await services.GetRequiredService<AiBlockService>().BlockAsync(config, asker, reason);
+        return new AiToolResult("The member is blocked. Staff have the log and can lift it.");
     }
 
     private static List<ulong> SearchableChannelIds(GuildAiConfig config, SocketGuildUser asker)

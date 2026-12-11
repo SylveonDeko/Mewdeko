@@ -13,7 +13,7 @@ public partial class SlashUtility
     ///     Commands for configuring and managing AI functionality.
     /// </summary>
     [Group("ai", "Configure and manage AI settings")]
-    public class AiSlashCommands(AiPrivacyService privacy) : MewdekoSlashSubmodule<AiService>
+    public class AiSlashCommands(AiPrivacyService privacy, AiBlockService blocks) : MewdekoSlashSubmodule<AiService>
     {
         /// <summary>
         ///     Handles the button interaction for setting an AI API key, displaying a modal for secure input.
@@ -243,6 +243,75 @@ public partial class SlashUtility
         }
 
         /// <summary>
+        ///     Lets the assistant stop answering members who keep abusing it, or turns that off.
+        /// </summary>
+        /// <param name="enabled">Whether the assistant may block members.</param>
+        /// <returns>A task representing the asynchronous operation.</returns>
+        [SlashCommand("abuse-block", "Let the assistant stop answering members who keep abusing it")]
+        [RequireContext(ContextType.Guild)]
+        [SlashUserPerm(GuildPermission.ManageGuild)]
+        public async Task AiAbuseBlock(bool enabled)
+        {
+            var config = await Service.GetOrCreateConfig(ctx.Guild.Id);
+            if (enabled && config.TranscriptChannelId == 0)
+            {
+                await ErrorAsync(Strings.AiAbuseBlockNeedsChannel(ctx.Guild.Id));
+                return;
+            }
+
+            config.AbuseBlockEnabled = enabled;
+            await Service.UpdateConfig(config);
+            await ConfirmAsync(enabled
+                ? Strings.AiAbuseBlockEnabled(ctx.Guild.Id)
+                : Strings.AiAbuseBlockDisabled(ctx.Guild.Id));
+        }
+
+        /// <summary>
+        ///     Lets the assistant answer a member it blocked.
+        /// </summary>
+        /// <param name="user">The member to unblock.</param>
+        /// <returns>A task representing the asynchronous operation.</returns>
+        [SlashCommand("unblock", "Let the assistant answer a member it blocked")]
+        [RequireContext(ContextType.Guild)]
+        [SlashUserPerm(GuildPermission.ManageMessages)]
+        public async Task AiUnblock(
+            [Summary("user", "The member to unblock")]
+            IUser user)
+        {
+            if (await blocks.UnblockAsync(ctx.Guild.Id, user.Id))
+                await ConfirmAsync(Strings.AiBlockLiftedReply(ctx.Guild.Id, user.Mention));
+            else
+                await ErrorAsync(Strings.AiBlockNone(ctx.Guild.Id, user.Mention));
+        }
+
+        /// <summary>
+        ///     Handles the unblock button on a block's log entry.
+        /// </summary>
+        /// <param name="userId">The blocked member's user ID.</param>
+        /// <returns>A task representing the asynchronous operation.</returns>
+        [ComponentInteraction(AiBlockService.LiftButtonPrefix + "*", true)]
+        [RequireContext(ContextType.Guild)]
+        [SlashUserPerm(GuildPermission.ManageMessages)]
+        public async Task AiUnblockButton(ulong userId)
+        {
+            var lifted = await blocks.UnblockAsync(ctx.Guild.Id, userId);
+            var component = (SocketMessageComponent)ctx.Interaction;
+            var embed = component.Message.Embeds.FirstOrDefault()?.ToEmbedBuilder()
+                .WithOkColor()
+                .WithFooter(Strings.AiBlockLifted(ctx.Guild.Id, ctx.User.Username));
+            await component.UpdateAsync(x =>
+            {
+                if (embed != null)
+                    x.Embed = embed.Build();
+                x.Components = new ComponentBuilder().Build();
+            });
+            await FollowupAsync(lifted
+                ? Strings.AiBlockLiftedReply(ctx.Guild.Id, MentionUtils.MentionUser(userId))
+                : Strings.AiBlockNone(ctx.Guild.Id, MentionUtils.MentionUser(userId)), ephemeral: true,
+                allowedMentions: AllowedMentions.None);
+        }
+
+        /// <summary>
         ///     Sets or displays the custom embed template for AI responses.
         ///     Use %airesponse% to specify where the AI response should appear in the embed.
         /// </summary>
@@ -344,6 +413,10 @@ public partial class SlashUtility
             };
             if (config.TranscriptChannelId != 0)
                 lines.Add(Strings.AiPrivacyStaff(ctx.Guild.Id));
+            if (config.AbuseBlockEnabled)
+                lines.Add(Strings.AiPrivacyBlock(ctx.Guild.Id));
+            if (await blocks.HasBlockAsync(ctx.Guild.Id, ctx.User.Id))
+                lines.Add(Format.Bold(Strings.AiPrivacyBlocked(ctx.Guild.Id)));
             lines.Add(Format.Bold(optedOut
                 ? Strings.AiPrivacyStatusOut(ctx.Guild.Id)
                 : Strings.AiPrivacyStatusIn(ctx.Guild.Id)));

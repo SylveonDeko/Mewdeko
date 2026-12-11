@@ -33,5 +33,6 @@ namespace DataModel
 		[Column("SearchChannelIds"   , CanBeNull = false                                                             )] public string    SearchChannelIds { get; set; } = ""; // text
 		[Column("KnowledgeSites"     , CanBeNull = false                                                             )] public string    KnowledgeSites { get; set; } = ""; // text
 		[Column("TranscriptChannelId"                                                                               )] public ulong     TranscriptChannelId { get; set; } // numeric(20,0)
+		[Column("AbuseBlockEnabled"                                                                                 )] public bool      AbuseBlockEnabled { get; set; } // boolean
 	}
 }
