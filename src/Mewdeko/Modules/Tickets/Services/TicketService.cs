@@ -1042,7 +1042,7 @@ public class TicketService : INService, IReadyExecutor
             {
                 // Overwrites go in with the create call so the channel is never briefly visible to everyone and the
                 // bot cannot lock itself out of a channel whose category denies it View Channel.
-                var overwrites = await BuildTicketOverwritesAsync(guild, creator, button, option);
+                var overwrites = await BuildTicketOverwritesAsync(guild, creator, category, button, option);
                 channel = await guild.CreateTextChannelAsync(channelName, props =>
                 {
                     if (category != null)
@@ -1719,11 +1719,12 @@ public class TicketService : INService, IReadyExecutor
     ///     allowed, support roles with full access and viewer roles read only.
     /// </summary>
     private static async Task<List<Overwrite>> BuildTicketOverwritesAsync(IGuild guild, IUser creator,
-        PanelButton button = null, SelectMenuOption option = null)
+        ICategoryChannel? category, PanelButton button = null, SelectMenuOption option = null)
     {
         var supportRoles = button?.SupportRoles ?? option?.SupportRoles ?? [];
         var viewerRoles = button?.ViewerRoles ?? option?.ViewerRoles ?? [];
         var bot = await guild.GetCurrentUserAsync();
+        var held = HeldPermissions(bot, category);
 
         var overwrites = new List<Overwrite>
         {
@@ -1775,7 +1776,24 @@ public class TicketService : INService, IReadyExecutor
                     sendMessages: PermValue.Deny)));
         }
 
-        return overwrites;
+        return overwrites.Select(x => new Overwrite(x.TargetId, x.TargetType,
+            new OverwritePermissions(x.Permissions.AllowValue & held, x.Permissions.DenyValue & held))).ToList();
+    }
+
+    /// <summary>
+    ///     Gets the permissions the bot holds and may put in a new channel's overwrites, leaving out Manage
+    ///     Permissions for a bot that is not an administrator.
+    /// </summary>
+    /// <param name="bot">The bot's member in the server.</param>
+    /// <param name="category">The category the channel is created in, or null for none.</param>
+    /// <returns>The raw permission bits the bot may set.</returns>
+    public static ulong HeldPermissions(IGuildUser bot, ICategoryChannel? category)
+    {
+        if (bot.GuildPermissions.Administrator)
+            return ulong.MaxValue;
+
+        var held = category is null ? bot.GuildPermissions.RawValue : bot.GetPermissions(category).RawValue;
+        return held & ~(ulong)ChannelPermission.ManageRoles;
     }
 
     /// <summary>
