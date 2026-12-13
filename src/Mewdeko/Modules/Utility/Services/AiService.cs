@@ -176,6 +176,19 @@ public class AiService : INService
             return;
         }
 
+        var images = (AiProvider)config.Provider == AiProvider.Claude
+            ? AiHistory.ImageUrls(msg.Attachments.Select(a => ((string?)a.ContentType, (string?)a.Url)))
+            : [];
+        var question = AiHistory.Question(msg.Content, ((IUserMessage)msg).ForwardedMessages.Select(x =>
+            string.IsNullOrWhiteSpace(x.Message.Content)
+                ? string.Join("\n", x.Message.Embeds.Select(e => e.Description))
+                : x.Message.Content), images.Count);
+        if (question.Length == 0)
+        {
+            await msg.Channel.SendErrorAsync(strings.AiNoText(guildChannel.GuildId), botConfig);
+            return;
+        }
+
         DiscordWebhookClient? webhook = null;
         ulong? webhookMessageId = null;
         IUserMessage? processing = null;
@@ -198,7 +211,7 @@ public class AiService : INService
 
         try
         {
-            await StreamResponse(config, webhookMessageId, msg, webhook, processing);
+            await StreamResponse(config, webhookMessageId, msg, question, images, webhook, processing);
             await UpdateConfig(config);
             collector.Feature("ai_chat", guildChannel.GuildId);
         }
@@ -308,7 +321,7 @@ public class AiService : INService
     }
 
     private async Task StreamResponse(GuildAiConfig config, ulong? webhookMessageId, SocketMessage userMsg,
-        DiscordWebhookClient? webhook, IUserMessage? processing)
+        string question, IReadOnlyList<string> images, DiscordWebhookClient? webhook, IUserMessage? processing)
     {
         await using var db = await dbFactory.CreateConnectionAsync();
         var conversation = await db.AiConversations
@@ -342,7 +355,7 @@ public class AiService : INService
 
         var userMessage = new AiMessage
         {
-            ConversationId = convId, Role = "user", Content = userMsg.Content, DateAdded = DateTime.UtcNow
+            ConversationId = convId, Role = "user", Content = question, DateAdded = DateTime.UtcNow
         };
         userMessage.Id = await db.InsertWithInt32IdentityAsync(userMessage);
 
@@ -426,7 +439,7 @@ public class AiService : INService
         await db.UpdateAsync(config);
 
         await UpdateMessageEmbed(true);
-        await PostTranscript(config, userMsg, answer, lookups, regularMessage);
+        await PostTranscript(config, userMsg, question, answer, lookups, regularMessage);
         return;
 
         async Task RunClaudeTurns(ClaudeClient claude)
@@ -440,6 +453,7 @@ public class AiService : INService
                 system = $"{system}\n\n{AiBlockService.DescribeWarnings(
                     await blocks.GetWarningsAsync(config.GuildId, userMsg.Author.Id))}";
             var turnMessages = ClaudeClient.ToRequestMessages(messagesToSend);
+            ClaudeClient.AttachImages(turnMessages, images);
 
             for (var round = 0; round < MaxToolRounds; round++)
             {
@@ -1176,7 +1190,7 @@ public class AiService : INService
                 .Replace('_', ' '));
     }
 
-    private async Task PostTranscript(GuildAiConfig config, SocketMessage question, string answer,
+    private async Task PostTranscript(GuildAiConfig config, SocketMessage question, string questionText, string answer,
         IReadOnlyList<ClaudeToolCall> lookups, IUserMessage? reply)
     {
         if (config.TranscriptChannelId == 0 ||
@@ -1185,7 +1199,7 @@ public class AiService : INService
 
         var description = new StringBuilder()
             .AppendLine(Format.Bold(strings.AiTranscriptQuestion(config.GuildId)))
-            .AppendLine(question.Content.TrimTo(1000))
+            .AppendLine(questionText.TrimTo(1000))
             .AppendLine()
             .AppendLine(Format.Bold(strings.AiTranscriptAnswer(config.GuildId)))
             .Append(answer.TrimTo(2800));

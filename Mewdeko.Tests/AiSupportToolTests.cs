@@ -289,6 +289,34 @@ public class AiSupportToolTests
     }
 
     [Test]
+    public void QuestionUsesForwardedTextWhenNothingIsTyped()
+    {
+        Assert.That(AiHistory.Question("", ["I can't write"]), Is.EqualTo("Forwarded message:\nI can't write"));
+        Assert.That(AiHistory.Question(" why? ", [" this ", null, " "]),
+            Is.EqualTo("why?\n\nForwarded message:\nthis"));
+        Assert.That(AiHistory.Question(null, [null, ""]), Is.Empty);
+        Assert.That(AiHistory.Question("", [], 2), Is.EqualTo("Attached images: 2"));
+    }
+
+    [Test]
+    public void ImagesJoinTheNewestRequestMessage()
+    {
+        var urls = AiHistory.ImageUrls([
+            ("image/png", "https://cdn.example/a.png"), ("text/plain", "https://cdn.example/b.txt"),
+            ("IMAGE/JPEG; q=1", "https://cdn.example/c.jpg"), (null, "https://cdn.example/d"), ("image/webp", " ")
+        ]);
+        var messages = ClaudeClient.ToRequestMessages([Stored(1, "user"), Stored(2, "assistant"), Stored(3, "user")]);
+
+        ClaudeClient.AttachImages(messages, urls);
+
+        Assert.That(urls, Is.EqualTo(new[] { "https://cdn.example/a.png", "https://cdn.example/c.jpg" }));
+        Assert.That(messages[1]!["content"], Is.InstanceOf<JsonValue>());
+        var content = messages[2]!["content"]!.AsArray();
+        Assert.That(content.Select(block => (string?)block!["type"]), Is.EqualTo(new[] { "image", "image", "text" }));
+        Assert.That((string?)content[0]!["source"]!["url"], Is.EqualTo("https://cdn.example/a.png"));
+    }
+
+    [Test]
     public void HistoryStartsAtAMemberMessageAndSkipsBlanks()
     {
         var history = AiHistory.Recent([

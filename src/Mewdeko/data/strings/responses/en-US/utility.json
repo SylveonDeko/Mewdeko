@@ -19,6 +19,7 @@
   "ai_model_changed": "AI model set to {0}",
   "ai_model_list": "Available {0} models:\n{1}",
   "ai_no_answer": "I couldn't find an answer to that. Try asking it another way.",
+  "ai_no_text": "I can only read text. Type your question as a message.",
   "ai_no_api_key": "No API key set for {0}. Please set one using aikey",
   "ai_no_channel_set": "Please set an AI channel first using {0}aichannel.",
   "ai_no_custom_embed": "No custom embed template configured.",

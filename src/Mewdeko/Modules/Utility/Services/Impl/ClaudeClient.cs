@@ -124,6 +124,33 @@ public class ClaudeClient : IAiClient
     }
 
     /// <summary>
+    ///     Adds images to the newest message of a request.
+    /// </summary>
+    /// <param name="messages">The request messages.</param>
+    /// <param name="imageUrls">The addresses of the images.</param>
+    public static void AttachImages(JsonArray messages, IReadOnlyList<string> imageUrls)
+    {
+        if (imageUrls.Count == 0 || messages.Count == 0 || messages[^1] is not JsonObject last ||
+            last["content"] is not JsonValue text)
+            return;
+
+        var content = new JsonArray();
+        foreach (var url in imageUrls)
+            content.Add(new JsonObject
+            {
+                ["type"] = "image", ["source"] = new JsonObject
+                {
+                    ["type"] = "url", ["url"] = url
+                }
+            });
+        content.Add(new JsonObject
+        {
+            ["type"] = "text", ["text"] = text.GetValue<string>()
+        });
+        last["content"] = content;
+    }
+
+    /// <summary>
     ///     Builds the user message that answers the tool calls of a response.
     /// </summary>
     /// <param name="results">Each call ID with its result text and whether the call failed.</param>
