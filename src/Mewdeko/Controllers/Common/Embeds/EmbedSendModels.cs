@@ -178,3 +178,65 @@ public class SendableChannelResponse
     /// </summary>
     public string? Restriction { get; set; }
 }
+
+/// <summary>
+///     Request model for editing an already posted embed message in a guild channel.
+/// </summary>
+public class EditEmbedRequest
+{
+    /// <summary>
+    ///     The ID of the user requesting the edit.
+    /// </summary>
+    public ulong UserId { get; set; }
+
+    /// <summary>
+    ///     The channel holding the message to edit.
+    /// </summary>
+    public ulong ChannelId { get; set; }
+
+    /// <summary>
+    ///     The ID of the message to edit.
+    /// </summary>
+    public ulong MessageId { get; set; }
+
+    /// <summary>
+    ///     The JSON representation of the updated message.
+    /// </summary>
+    public string JsonCode { get; set; } = null!;
+}
+
+/// <summary>
+///     Response model carrying the serialized builder JSON of a posted message.
+/// </summary>
+public class PostedEmbedResponse
+{
+    /// <summary>
+    ///     The ID of the loaded message.
+    /// </summary>
+    public ulong MessageId { get; set; }
+
+    /// <summary>
+    ///     The channel ID holding the loaded message.
+    /// </summary>
+    public ulong ChannelId { get; set; }
+
+    /// <summary>
+    ///     The channel name holding the loaded message.
+    /// </summary>
+    public string ChannelName { get; set; } = null!;
+
+    /// <summary>
+    ///     The serialized builder JSON for the message.
+    /// </summary>
+    public string JsonCode { get; set; } = null!;
+
+    /// <summary>
+    ///     Whether the message was sent through a webhook.
+    /// </summary>
+    public bool SentViaWebhook { get; set; }
+
+    /// <summary>
+    ///     The webhook display name, when sent through a webhook.
+    /// </summary>
+    public string? WebhookUsername { get; set; }
+}

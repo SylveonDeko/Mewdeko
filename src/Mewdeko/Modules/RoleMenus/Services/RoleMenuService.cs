@@ -1522,6 +1522,7 @@ public class RoleMenuService : INService, IReadyExecutor, IUnloadableService
                 .WithDefault(client.CurrentUser, channel, guild, client)
                 .Build();
             var rendered = replacer.Replace(menu.Message) ?? menu.Message;
+            rendered = ReplaceOptionsPlaceholder(rendered, menu);
             if (SmartEmbed.TryParse(rendered, guild.Id, out var parsedEmbeds, out var plain, out _))
             {
                 text = string.IsNullOrWhiteSpace(plain) ? null : plain;
@@ -1543,6 +1544,20 @@ public class RoleMenuService : INService, IReadyExecutor, IUnloadableService
         }
 
         return (text, embeds, BuildComponents(guild, menu));
+    }
+
+    private static string ReplaceOptionsPlaceholder(string rendered, RoleMenu menu)
+    {
+        if (!rendered.Contains("%rolemenu.options%", StringComparison.OrdinalIgnoreCase))
+            return rendered;
+
+        var lines = string.Join("\n", menu.Options.Select(o =>
+            (o.Emoji is null ? "" : o.Emoji + " ") + "**" + o.Label + "**" +
+            (o.Description is null ? "" : ": " + o.Description)));
+        var replacement = rendered.TrimStart().StartsWith('{')
+            ? System.Text.Json.JsonEncodedText.Encode(lines).ToString()
+            : lines;
+        return rendered.Replace("%rolemenu.options%", replacement, StringComparison.OrdinalIgnoreCase);
     }
 
     /// <summary>
